@@ -256,6 +256,90 @@ namespace ACS_4Series_Template_V3
             return string.Format("{0} (display {1})", manager.VideoDisplayZ[displayNumber].DisplayName, displayNumber);
         }
 
+        // ─── Music request audit trail (usage log) ─────────────────────────────────────────
+        //
+        // WHY (2026-10-25): an issue was reported around midnight, and the usage log showed 12 rooms
+        // coming on Pandora at 00:06 with nothing to say who did it. MUSIC ON / OFF / SRC (from the
+        // CurrentMusicSrc setter) say WHAT changed; these lines say WHO asked:
+        //   MUSIC REQ  - this program was asked to change a zone (panel, quick action, SIMPL join,
+        //                scheduler), with the caller's file:line so every entry point is told apart
+        //                without hand-labelling each one.
+        //   MUSIC FB   - the NAX/SWAMP reported a zone source that differs from what this program
+        //                last set. A request from here updates CurrentMusicSrc first, so its own
+        //                feedback matches and logs nothing: a MUSIC FB means the change came from
+        //                OUTSIDE this program (SIMPL, a keypad, the amp itself).
+        // A MUSIC ON with neither a REQ nor an FB beside it would be a new path to find.
+
+        private readonly object _musicReqLock = new object();
+        private string _lastMusicReqKey;
+        private DateTime _lastMusicReqAt;
+
+        /// <summary>"Bar (room 2, out 5)" for a distributed-audio output.</summary>
+        public string AudioZoneLabel(ushort switcherOutputNum)
+        {
+            if (manager != null)
+            {
+                foreach (var rm in manager.RoomZ)
+                {
+                    if (rm.Value.AudioID == switcherOutputNum)
+                        return string.Format("{0} (room {1}, out {2})", rm.Value.Name, rm.Key, switcherOutputNum);
+                }
+            }
+            return "out " + switcherOutputNum;
+        }
+
+        public string MusicSourceLabel(ushort src)
+        {
+            if (src == 0) return "OFF";
+            if (manager == null || !manager.MusicSourceZ.ContainsKey(src)) return "src " + src;
+            return string.Format("{0} (src {1})", manager.MusicSourceZ[src].Name, src);
+        }
+
+        /// <summary>Write a MUSIC REQ line. Never throws.</summary>
+        public void MusicRequestNote(ushort switcherOutputNum, ushort src, string via, string caller, string callerFile, int callerLine)
+        {
+            try
+            {
+                // One panel press runs PanelSelectMusicSource and SwitcherSelectMusicSource
+                // back-to-back for the same zone - log that pair once.
+                string key = switcherOutputNum + ":" + src;
+                DateTime now = DateTime.Now;
+                lock (_musicReqLock)
+                {
+                    if (key == _lastMusicReqKey && (now - _lastMusicReqAt).TotalMilliseconds < 1500) return;
+                    _lastMusicReqKey = key;
+                    _lastMusicReqAt = now;
+                }
+                // CallerFilePath is the BUILD machine's Windows path; Path.GetFileName on the
+                // processor only splits on '/', so trim on either separator by hand.
+                string file = callerFile ?? "";
+                int cut = file.LastIndexOfAny(new[] { '\\', '/' });
+                if (cut >= 0) file = file.Substring(cut + 1);
+                UsageNote(string.Format("MUSIC REQ  {0} -> {1} | via {2} [{3}:{4} {5}]",
+                    AudioZoneLabel(switcherOutputNum), MusicSourceLabel(src),
+                    string.IsNullOrEmpty(via) ? "?" : via, file, callerLine, caller));
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Error("[USAGE] music request note failed: {0}", ex.Message);
+            }
+        }
+
+        /// <summary>Write a MUSIC FB line when amp feedback disagrees with this program's state. Never throws.</summary>
+        public void MusicFeedbackNote(ushort switcherOutputNum, ushort programSrc, ushort reportedSrc, string device)
+        {
+            if (programSrc == reportedSrc) return;
+            try
+            {
+                UsageNote(string.Format("MUSIC FB   {0} -> {1} | {2} reported it; program had {3} - not requested by this program",
+                    AudioZoneLabel(switcherOutputNum), MusicSourceLabel(reportedSrc), device, MusicSourceLabel(programSrc)));
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Error("[USAGE] music feedback note failed: {0}", ex.Message);
+            }
+        }
+
         // True when a room has a dedicated TV audio zone separate from its music zone. When true,
         // video and music play on independent NAX outputs and neither turns the other off.
         public bool HasIndependentVideoAudio(ushort roomNumber)

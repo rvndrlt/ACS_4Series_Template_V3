@@ -60,6 +60,7 @@ namespace ACS_4Series_Template_V3.Music
                 {
                     if (rm.Value.AudioID == switcherOutputNumber)
                     {
+                        _parent.MusicFeedbackNote(switcherOutputNumber, rm.Value.CurrentMusicSrc, currentMusicSource, "NAX input " + switcherInputNumber);
                         rm.Value.UpdateMusicSrcStatus(currentMusicSource);//from NAXOutputSrcChanged
                     }
                 }
@@ -146,6 +147,7 @@ namespace ACS_4Series_Template_V3.Music
                 {
                     if (rm.Value.AudioID == switcherOutputNumber)
                     {
+                        _parent.MusicFeedbackNote(switcherOutputNumber, rm.Value.CurrentMusicSrc, currentMusicSource, "NAX stream " + multiAddress);
                         rm.Value.UpdateMusicSrcStatus(currentMusicSource);//from NAXZoneMulticastChanged
                     }
                 }

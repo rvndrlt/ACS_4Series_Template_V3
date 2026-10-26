@@ -1010,7 +1010,7 @@ namespace ACS_4Series_Template_V3.UI
             try
             {
                 uint join = args.Sig.Number;
-                string online = (this.UserInterface != null && this.UserInterface.IsOnline) ? "online" : "OFFLINE";
+                string online = ((this.UserInterface != null && this.UserInterface.IsOnline) ? "online" : "OFFLINE") + DockStateText();
                 if (args.Sig.BoolValue)
                 {
                     string unreleased = "";
@@ -1089,7 +1089,7 @@ namespace ACS_4Series_Template_V3.UI
             if (RefuseMusicForProjector(asrc)) return;
             ushort audioID = _parent.manager.RoomZ[this.CurrentRoomNum].AudioID;
             _parent.musicSystemControl.PanelSelectMusicSource(Number, asrc);//from the music sources smart object
-            _parent.musicSystemControl.SwitcherSelectMusicSource(audioID,asrc);//from the music sources smart object
+            _parent.musicSystemControl.SwitcherSelectMusicSource(audioID,asrc, _parent.PanelLabel(this.Number));//from the music sources smart object
             _parent.SetASRCGroup(this.Number, this.CurrentASrcGroupNum);
 
             // TSR-310: set audio subpage directly since CurrentSubsystemIsAudio may be false
@@ -1164,6 +1164,8 @@ namespace ACS_4Series_Template_V3.UI
         {
             this.musicButtonFB(0);
             this.musicPageFlips(0);
+            _parent.MusicRequestNote(_parent.manager.RoomZ[this.CurrentRoomNum].AudioID, 0, _parent.PanelLabel(this.Number),
+                "HandleMusicOff", "TouchpanelUI.SigChange.cs", 0);
             _parent.manager.RoomZ[this.CurrentRoomNum].CurrentMusicSrc = 0;
             this.UserInterface.StringInput[3].StringValue = "Off";
             _parent.manager.RoomZ[this.CurrentRoomNum].MusicStatusText = "";
@@ -1183,7 +1185,7 @@ namespace ACS_4Series_Template_V3.UI
                     {
                         if (this.MusicRoomsToShareCheckbox[i] == true)
                         {
-                            _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[this.MusicRoomsToShareSourceTo[i]].AudioID, 0);
+                            _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[this.MusicRoomsToShareSourceTo[i]].AudioID, 0, _parent.PanelLabel(this.Number));
                             if (this.HTML_UI)
                             {
                                 this._HTMLContract.MusicRoomControl[i].musicZoneSelected((sig, wh) => sig.BoolValue = false);
@@ -1283,7 +1285,7 @@ namespace ACS_4Series_Template_V3.UI
                 // silently abandoned the other eight. Catch narrowly, log loudly, keep going.
                 try
                 {
-                    _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, audioSrcNum);
+                    _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, audioSrcNum, _parent.PanelLabel(this.Number));
                 }
                 catch (Exception ex)
                 {
@@ -1304,7 +1306,7 @@ namespace ACS_4Series_Template_V3.UI
                     ushort roomNumber = this.MusicRoomsToShareSourceTo[i];
                     if (this.MusicRoomsToShareCheckbox[i])
                     {
-                        _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, 0);
+                        _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, 0, _parent.PanelLabel(this.Number));
                         if (this.HTML_UI)
                         {
                             this._HTMLContract.MusicRoomControl[i].musicZoneSelected((sig, wh) => sig.BoolValue = false);
@@ -1339,7 +1341,7 @@ namespace ACS_4Series_Template_V3.UI
                 {
                     if (room.Value.AudioID > 0)
                     {
-                        _parent.musicSystemControl.SwitcherSelectMusicSource(room.Value.AudioID, 0);
+                        _parent.musicSystemControl.SwitcherSelectMusicSource(room.Value.AudioID, 0, _parent.PanelLabel(this.Number));
                     }
                 }
             }

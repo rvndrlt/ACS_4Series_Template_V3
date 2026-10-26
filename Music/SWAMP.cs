@@ -35,6 +35,7 @@ namespace ACS_4Series_Template_V3.Music
                 if (room.Value.AudioID == switcherOutputNumber)
                 {
                     _parent.musicSystemControl.ReceiverOnOffFromDistAudio(room.Value.Number, sourceNumber);//on from swamp
+                    _parent.MusicFeedbackNote(switcherOutputNumber, room.Value.CurrentMusicSrc, sourceNumber, "SWAMP input " + switcherInputNumber);
                     room.Value.UpdateMusicSrcStatus(sourceNumber);//from SwampOutputSrcChanged
                 }
             }

@@ -93,7 +93,7 @@ namespace ACS_4Series_Template_V3.Music
                     else if (args.Sig.Number <= 200)
                     {
                         ushort actionNumber = (ushort)(args.Sig.Number - 100);
-                        _parent.musicSystemControl.AudioFloorOff(actionNumber); // HA ALL OFF or floor off
+                        _parent.musicSystemControl.AudioFloorOff(actionNumber, "SIMPL musicEISC1 d" + args.Sig.Number); // HA ALL OFF or floor off
                     }
 
                 }
@@ -108,7 +108,7 @@ namespace ACS_4Series_Template_V3.Music
                     ushort currentRoomNum = _parent.manager.touchpanelZ[TPNumber].CurrentRoomNum;
                     ushort switcherOutputNum = _parent.manager.RoomZ[currentRoomNum].AudioID;
 
-                    _parent.musicSystemControl.SwitcherSelectMusicSource(switcherOutputNum, asrc);//from sigchangehandler
+                    _parent.musicSystemControl.SwitcherSelectMusicSource(switcherOutputNum, asrc, "SIMPL musicEISC1 a" + args.Sig.Number + "=" + args.Sig.UShortValue + " for " + _parent.PanelLabel(TPNumber));//from sigchangehandler
                     _parent.musicSystemControl.PanelSelectMusicSource(TPNumber, asrc);//from sigchangehandler
                     if (asrc == 0)
                     {

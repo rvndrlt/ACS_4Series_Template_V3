@@ -4,6 +4,7 @@ using Crestron.SimplSharp;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -27,8 +28,13 @@ namespace ACS_4Series_Template_V3.Music
         public string[] multis = new string[100];
         public bool RecallMusicPresetTimerBusy = false;
         public CTimer SendVolumeAfterMusicPresetTimer;
-        public void SwitcherSelectMusicSource(ushort switcherOutputNum, ushort ASRCtoSend)
+        // `via` says who asked (panel label, quick action name, SIMPL join); the Caller* values are
+        // filled in by the compiler so every call site is identified in the usage log without
+        // each one having to pass anything. See ControlSystem.MusicRequestNote.
+        public void SwitcherSelectMusicSource(ushort switcherOutputNum, ushort ASRCtoSend, string via = null,
+            [CallerMemberName] string caller = "", [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLine = 0)
         {
+            _parent.MusicRequestNote(switcherOutputNum, ASRCtoSend, via, caller, callerFile, callerLine);
             ushort videoConfigurationScenario = 0;
             ushort currentRoomNum = 0;
             //set the current music source for the room
@@ -101,8 +107,27 @@ namespace ACS_4Series_Template_V3.Music
         /// 
         /// </summary>
         /// <param name="actionNumber"></param>
-        public void AudioFloorOff(ushort actionNumber)
+        public void AudioFloorOff(ushort actionNumber, string via = null,
+            [CallerMemberName] string caller = "", [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLine = 0)
         {
+            // Logged per room below (MusicRequestNote), so an all-off reads the same as single-zone offs.
+            if (actionNumber == 1)
+            {
+                foreach (var room in _parent.manager.RoomZ)
+                {
+                    if (room.Value.AudioID > 0 && room.Value.CurrentMusicSrc > 0)
+                        _parent.MusicRequestNote(room.Value.AudioID, 0, (via ?? "?") + " (ALL OFF)", caller, callerFile, callerLine);
+                }
+            }
+            else if (_parent.manager.Floorz.ContainsKey((ushort)(actionNumber - 1)))
+            {
+                foreach (ushort rmNum in _parent.manager.Floorz[(ushort)(actionNumber - 1)].IncludedRooms)
+                {
+                    var rm = _parent.manager.RoomZ[rmNum];
+                    if (rm.AudioID > 0 && rm.CurrentMusicSrc > 0)
+                        _parent.MusicRequestNote(rm.AudioID, 0, (via ?? "?") + " (floor " + (actionNumber - 1) + " off)", caller, callerFile, callerLine);
+                }
+            }
             CrestronConsole.PrintLine("STARTING ALL Off {0}:{1}", DateTime.Now.Second, DateTime.Now.Millisecond);
             _parent.nax.NAXAllOffBusy = true;
             if (_parent.nax.NAXoffTimer != null)
@@ -270,6 +295,10 @@ namespace ACS_4Series_Template_V3.Music
             //set the current music source for the room
             ushort currentRoom = _parent.manager.touchpanelZ[TPNumber].CurrentRoomNum;
             ushort musicSrcScenario = _parent.manager.RoomZ[currentRoom].AudioSrcScenario;
+            // This sets CurrentMusicSrc (-> MUSIC ON/OFF) before the caller's SwitcherSelectMusicSource
+            // runs, so log the request here first; MusicRequestNote drops the duplicate that follows.
+            _parent.MusicRequestNote(_parent.manager.RoomZ[currentRoom].AudioID, ASRCtoSend, _parent.PanelLabel(TPNumber),
+                "PanelSelectMusicSource", "MusicSystemControl.cs", 0);
             _parent.manager.RoomZ[currentRoom].CurrentMusicSrc = ASRCtoSend;
             CrestronConsole.PrintLine("PanelSelectMusicSource TP-{0} ASRCtoSend {1} room {2} scenario {3}", TPNumber, ASRCtoSend, currentRoom, musicSrcScenario);
             if (ASRCtoSend > 0)
@@ -374,7 +403,7 @@ namespace ACS_4Series_Template_V3.Music
                         if (zoneChecked > 0)
                         {
                             ushort musicSrcToSend = _parent.quickActionXML.Sources[presetNumber - 1, switcherOutputNum - 1];
-                            SwitcherSelectMusicSource(switcherOutputNum, musicSrcToSend);//from music preset
+                            SwitcherSelectMusicSource(switcherOutputNum, musicSrcToSend, "music preset " + presetNumber);//from music preset
                             ReceiverOnOffFromDistAudio(rm.Value.Number, musicSrcToSend);//on from music preset
                             CrestronConsole.PrintLine("presetNumber {0} switcherOutput {1} source{2}", presetNumber, switcherOutputNum, musicSrcToSend);
                         }
@@ -412,11 +441,13 @@ namespace ACS_4Series_Template_V3.Music
                 }
             }
         }
-        public void SendShareSource(ushort sharingRoomNumber, ushort ASRCtoSend)
+        public void SendShareSource(ushort sharingRoomNumber, ushort ASRCtoSend, string via = null,
+            [CallerMemberName] string caller = "", [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLine = 0)
         {
             ushort inputNum = 0;
             string multicastAddress = "0.0.0.0";
             ushort switcherOutputNum = _parent.manager.RoomZ[sharingRoomNumber].AudioID;//switcher outputnumber for the room to be shared to.
+            _parent.MusicRequestNote(switcherOutputNum, ASRCtoSend, via, caller, callerFile, callerLine);
             if (ASRCtoSend > 0)
             {
                 inputNum = _parent.manager.MusicSourceZ[ASRCtoSend].SwitcherInputNumber;
@@ -488,7 +519,7 @@ namespace ACS_4Series_Template_V3.Music
                         }
 
                         sharingRoomNumber = roomList[zoneButtonNumber];
-                        SendShareSource(sharingRoomNumber, currentASRC);
+                        SendShareSource(sharingRoomNumber, currentASRC, _parent.PanelLabel(TPNumber) + " share");
                         //also ALL MUSIC OFF - the current zone volume feedback should go to 0 but it doesn't
 
                     }
@@ -517,7 +548,7 @@ namespace ACS_4Series_Template_V3.Music
                             }
                         }
                         sharingRoomNumber = roomList[zoneButtonNumber];
-                        SendShareSource(sharingRoomNumber, currentASRC);
+                        SendShareSource(sharingRoomNumber, currentASRC, _parent.PanelLabel(TPNumber) + " share");
                     }
 
                 }

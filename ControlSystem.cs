@@ -1211,8 +1211,8 @@ namespace ACS_4Series_Template_V3
 
         /// <summary>
         /// Re-send the direct-join state an HTML page cannot rebuild by itself: quick-actions
-        /// descriptor (1530), camera catalog (1541) + this panel's active stream/highlight, and
-        /// intercom state (1560/1565).
+        /// descriptor (1530), camera catalog (1541) + this panel's active stream/highlight,
+        /// intercom state (1560/1565), and the home-page music tile status + zone list.
         ///
         /// ⚠ Called from TWO places, and must stay that way (2026-10-21). StartupPanel covers
         /// boot and panel-online. But an HTML page can also reload WITHOUT the panel going
@@ -1232,6 +1232,14 @@ namespace ACS_4Series_Template_V3
             if (quickActionManager != null) { quickActionManager.SendDescriptorTo(tp); }
             if (cameraManager != null) { cameraManager.SendCatalogTo(tp); }
             if (intercomManager != null) { intercomManager.SendStateTo(tp); }
+
+            // Home-page music: the audio tile's "Playing in N rooms" and the zone list's count
+            // (HomeNumberOfMusicZones) are only written when a room's music changes, and
+            // InitializeHomePageMusicZones runs once per panel. Seen 2026-10-25 on Crestron One
+            // iPhones (TP-8, TP-9): freshly loaded page, live connection, light feedback fine —
+            // but a blank tile and an empty list until someone turned a zone on/off. The rebuild
+            // writes every panel; that's cheap, and it keeps group order (_lastRoomGroupPosition).
+            if (musicSystemControl != null) { musicSystemControl.HomePageMusicStatusText(); }
         }
 
         public void StartupPanel(string parms)

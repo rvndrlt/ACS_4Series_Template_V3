@@ -1140,7 +1140,7 @@ namespace ACS_4Series_Template_V3.QuickActions
             switch (action.Subsystem)
             {
                 case "music":
-                    RecallMusic(action.Music);
+                    RecallMusic(action.Music, _parent.PanelLabel(tpNumber) + " quick action \"" + action.Name + "\"");
                     SendResult(tpNumber, "recall", true, "", action.Name);
                     break;
                 case "climate":
@@ -1164,7 +1164,7 @@ namespace ACS_4Series_Template_V3.QuickActions
         /// settles. Shares RecallMusicPresetTimerBusy / the NAX panel-refresh timer
         /// so XML and JSON recalls can't run interleaved refresh cycles.
         /// </summary>
-        private void RecallMusic(MusicPayload payload)
+        private void RecallMusic(MusicPayload payload, string via)
         {
             if (payload == null || payload.Zones == null) return;
             var music = _parent.musicSystemControl;
@@ -1249,7 +1249,7 @@ namespace ACS_4Series_Template_V3.QuickActions
                 // Same two calls as the original synchronous loop, now one zone per tick.
                 // (SwitcherSelectMusicSource internally calls ReceiverOnOff for src>0; the explicit
                 // call still matters for src==0 receiver rooms, so keep both.)
-                music.SwitcherSelectMusicSource(s.Output, s.Source); // src 0 = zone off
+                music.SwitcherSelectMusicSource(s.Output, s.Source, via); // src 0 = zone off
                 music.ReceiverOnOffFromDistAudio(s.RoomNumber, s.Source);
                 musicRecallTimer = new CTimer(applyNext, MusicZoneSwitchGapMs); // schedule next zone
             };
@@ -2101,7 +2101,7 @@ namespace ACS_4Series_Template_V3.QuickActions
             switch (action.Subsystem)
             {
                 case "music":
-                    RecallMusic(action.Music);
+                    RecallMusic(action.Music, "SCHEDULED quick action \"" + action.Name + "\"");
                     break;
                 case "climate":
                     RecallClimate(action.Climate);

@@ -283,6 +283,7 @@ namespace ACS_4Series_Template_V3.UI
 
             // VOIP/audio/system/screensaver extenders + the VOIP sig hook.
             try { TeardownVoipExtenders(); } catch (Exception ex) { Warn("voipExtenders", ex); }
+            try { TeardownDockExtender(); } catch (Exception ex) { Warn("dockExtender", ex); }
 
             // The contract holds its own SmartObject SigChange hooks through ComponentMediator.
             try
@@ -536,6 +537,8 @@ namespace ACS_4Series_Template_V3.UI
                 // called prior to registration is not usable afterwards. No-ops (with a log
                 // line) on panel types that have no VOIP extender, e.g. xpanel.
                 SetupVoipExtenders();
+                // Dock/battery for TSR-310 and TST-1080 (usage log). Same before-Register rule.
+                SetupDockExtender();
 
                 this.UserInterface.SigChange += this.UserInterfaceObject_SigChange;
                 this.UserInterface.OnlineStatusChange += this.ConnectionStatusChange;
