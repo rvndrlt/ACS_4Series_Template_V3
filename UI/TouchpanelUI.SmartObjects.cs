@@ -322,12 +322,12 @@ namespace ACS_4Series_Template_V3.UI
                                 uint vol = _parent.manager.RoomZ[roomNumber].MusicVolume;
                                 ushort volPercent = (ushort)(vol * 100 / 65535);
                                 CrestronConsole.PrintLine("rm {0} vol{1} pos{2}", _parent.manager.RoomZ[roomNumber].Name, volPercent, roomListPosition);
-                                _parent.musicSystemControl.SwitcherSelectMusicSource(audioID, audioSrcNum, _parent.PanelLabel(this.Number));//from SmartObject Music Sharing checkbox
+                                _parent.musicSystemControl.SwitcherSelectMusicSource(audioID, audioSrcNum, _parent.PanelLabel(this.Number) + " - music sharing checkbox");//from SmartObject Music Sharing checkbox
                             }
                             else
                             {
                                 this.UserInterface.SmartObjects[7].StringInput[(ushort)(roomListPosition * 2 + 10)].StringValue = _parent.BuildHTMLString(TPNumber, "Off", "24");
-                                _parent.musicSystemControl.SwitcherSelectMusicSource(audioID, 0, _parent.PanelLabel(this.Number));//from SmartObject Music Sharing clear checkbox
+                                _parent.musicSystemControl.SwitcherSelectMusicSource(audioID, 0, _parent.PanelLabel(this.Number) + " - music sharing checkbox");//from SmartObject Music Sharing clear checkbox
                             }
                             break;
                         case 2: // vol up
@@ -362,8 +362,8 @@ namespace ACS_4Series_Template_V3.UI
                     ushort asrcNumberToSend = _parent.manager.AudioSrcScenarioZ[asrcScenario].IncludedSources[asrcButtonNumber - 1];
                     if (RefuseMusicForProjector(asrcNumberToSend)) return;
                     ushort audioID = _parent.manager.RoomZ[this.CurrentRoomNum].AudioID;
-                    _parent.musicSystemControl.PanelSelectMusicSource(TPNumber, asrcNumberToSend);//from the music sources smart object
-                    _parent.musicSystemControl.SwitcherSelectMusicSource(audioID, asrcNumberToSend, _parent.PanelLabel(this.Number));//from the music sources smart object
+                    _parent.musicSystemControl.PanelSelectMusicSource(TPNumber, asrcNumberToSend, "music source list");//from the music sources smart object
+                    _parent.musicSystemControl.SwitcherSelectMusicSource(audioID, asrcNumberToSend, _parent.PanelLabel(this.Number) + " - music source list");//from the music sources smart object
 
                     //if the music sharing page is showing, and there are boxes checked then send the music source to those rooms as well
                     if (this.UserInterface.BooleanInput[1002].BoolValue == true)//this is the "share music source" toggle button
@@ -375,7 +375,7 @@ namespace ACS_4Series_Template_V3.UI
                             {
                                 if (this.MusicRoomsToShareCheckbox[i] == true)
                                 {
-                                    _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[this.MusicRoomsToShareSourceTo[i]].AudioID, asrcNumberToSend, _parent.PanelLabel(this.Number));
+                                    _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[this.MusicRoomsToShareSourceTo[i]].AudioID, asrcNumberToSend, _parent.PanelLabel(this.Number) + " - music source list -> shared rooms");
                                     this.UserInterface.SmartObjects[7].StringInput[(ushort)(i * 2 + 12)].StringValue = _parent.BuildHTMLString(TPNumber, _parent.manager.MusicSourceZ[asrcNumberToSend].Name, "24");
                                 }
                             }
@@ -424,7 +424,7 @@ namespace ACS_4Series_Template_V3.UI
                     case 1: // off
                         if (args.Sig.BoolValue)
                         {
-                            _parent.musicSystemControl.SwitcherSelectMusicSource(audioID, 0, _parent.PanelLabel(this.Number));
+                            _parent.musicSystemControl.SwitcherSelectMusicSource(audioID, 0, _parent.PanelLabel(this.Number) + " - home page music list: room off");
                         }
                         break;
                     case 2: // vol up

@@ -199,13 +199,13 @@ namespace ACS_4Series_Template_V3.UserInterface
                         ushort asrcScenario = _parentCS.manager.RoomZ[tp.CurrentRoomNum].AudioSrcScenario;
                         ushort asrcNumberToSend = _parentCS.manager.AudioSrcScenarioZ[asrcScenario].IncludedSources[asrcButtonNumber - 1];
                         if (tp.RefuseMusicForProjector(asrcNumberToSend)) return;
-                        _parentCS.musicSystemControl.PanelSelectMusicSource(TPNumber, asrcNumberToSend);
+                        _parentCS.musicSystemControl.PanelSelectMusicSource(TPNumber, asrcNumberToSend, "room page music source list");
 
                         //actually route the audio for the current room (switcher input + multicast on musicEISC3 300+).
                         //PanelSelectMusicSource above is UI-only; without this the source never routes and the
                         //multicast address (joins 301-400) is never sent. Mirrors the smart-graphic path.
                         ushort currentAudioID = _parentCS.manager.RoomZ[tp.CurrentRoomNum].AudioID;
-                        _parentCS.musicSystemControl.SwitcherSelectMusicSource(currentAudioID, asrcNumberToSend, _parentCS.PanelLabel(tp.Number));
+                        _parentCS.musicSystemControl.SwitcherSelectMusicSource(currentAudioID, asrcNumberToSend, _parentCS.PanelLabel(tp.Number) + " - room page music source list");
 
                         //if the music source sharing page is visible and there are zones checked, then update the zones with the new source
                         if (tp.UserInterface.BooleanInput[1002].BoolValue == true)
@@ -217,7 +217,7 @@ namespace ACS_4Series_Template_V3.UserInterface
                                 {
                                     if (tp.MusicRoomsToShareCheckbox[j] == true)
                                     {
-                                        _parentCS.musicSystemControl.SwitcherSelectMusicSource(_parentCS.manager.RoomZ[tp.MusicRoomsToShareSourceTo[j]].AudioID, asrcNumberToSend, _parentCS.PanelLabel(tp.Number));
+                                        _parentCS.musicSystemControl.SwitcherSelectMusicSource(_parentCS.manager.RoomZ[tp.MusicRoomsToShareSourceTo[j]].AudioID, asrcNumberToSend, _parentCS.PanelLabel(tp.Number) + " - room page source list -> shared rooms");
                                         tp._HTMLContract.MusicRoomControl[j].musicZoneSource(
                                             (sig, wh) => sig.StringValue = _parentCS.manager.MusicSourceZ[asrcNumberToSend].Name);
                                     }
@@ -259,6 +259,10 @@ namespace ACS_4Series_Template_V3.UserInterface
                         ushort audioSrcNum = addToGroupMode
                             ? tp.AddToGroupTargetSource
                             : _parentCS.manager.RoomZ[tp.CurrentRoomNum].CurrentMusicSrc;
+                        // Usage-log route: this one checkbox list serves three different flows.
+                        string route = !addToGroupMode ? "room page music sharing checkbox"
+                            : tp.InitiateMusicMode ? "home page Audio: start music"
+                            : "home page Audio: add rooms to group";
 
                         //SHOW OR HIDE THE VOLUME BUTTONS
                         // Add-to-group menu never shows per-room volume controls.
@@ -277,13 +281,13 @@ namespace ACS_4Series_Template_V3.UserInterface
                                 tp._HTMLContract.MusicRoomControl[capturedIndex].musicVolume(
                                     (sig, wh) => sig.UShortValue = _parentCS.manager.RoomZ[roomNumber].MusicVolume);
                             }
-                            _parentCS.musicSystemControl.SwitcherSelectMusicSource(audioID, audioSrcNum, _parentCS.PanelLabel(tp.Number));
+                            _parentCS.musicSystemControl.SwitcherSelectMusicSource(audioID, audioSrcNum, _parentCS.PanelLabel(tp.Number) + " - " + route);
                         }
                         else
                         {
                             tp._HTMLContract.MusicRoomControl[capturedIndex].musicZoneSource(
                                 (sig, wh) => sig.StringValue = "Off");
-                            _parentCS.musicSystemControl.SwitcherSelectMusicSource(audioID, 0, _parentCS.PanelLabel(tp.Number));
+                            _parentCS.musicSystemControl.SwitcherSelectMusicSource(audioID, 0, _parentCS.PanelLabel(tp.Number) + " - " + route);
                         }
                     }
                 };

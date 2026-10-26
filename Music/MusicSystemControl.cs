@@ -290,15 +290,17 @@ namespace ACS_4Series_Template_V3.Music
         /// </summary>
         /// <param name="TPNumber"></param>
         /// <param name="ASRCtoSend"></param>
-        public void PanelSelectMusicSource(ushort TPNumber, ushort ASRCtoSend)
+        public void PanelSelectMusicSource(ushort TPNumber, ushort ASRCtoSend, string route = null,
+            [CallerMemberName] string caller = "", [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLine = 0)
         {
             //set the current music source for the room
             ushort currentRoom = _parent.manager.touchpanelZ[TPNumber].CurrentRoomNum;
             ushort musicSrcScenario = _parent.manager.RoomZ[currentRoom].AudioSrcScenario;
             // This sets CurrentMusicSrc (-> MUSIC ON/OFF) before the caller's SwitcherSelectMusicSource
             // runs, so log the request here first; MusicRequestNote drops the duplicate that follows.
-            _parent.MusicRequestNote(_parent.manager.RoomZ[currentRoom].AudioID, ASRCtoSend, _parent.PanelLabel(TPNumber),
-                "PanelSelectMusicSource", "MusicSystemControl.cs", 0);
+            _parent.MusicRequestNote(_parent.manager.RoomZ[currentRoom].AudioID, ASRCtoSend,
+                _parent.PanelLabel(TPNumber) + (string.IsNullOrEmpty(route) ? "" : " - " + route),
+                caller, callerFile, callerLine);
             _parent.manager.RoomZ[currentRoom].CurrentMusicSrc = ASRCtoSend;
             CrestronConsole.PrintLine("PanelSelectMusicSource TP-{0} ASRCtoSend {1} room {2} scenario {3}", TPNumber, ASRCtoSend, currentRoom, musicSrcScenario);
             if (ASRCtoSend > 0)
@@ -519,7 +521,7 @@ namespace ACS_4Series_Template_V3.Music
                         }
 
                         sharingRoomNumber = roomList[zoneButtonNumber];
-                        SendShareSource(sharingRoomNumber, currentASRC, _parent.PanelLabel(TPNumber) + " share");
+                        SendShareSource(sharingRoomNumber, currentASRC, _parent.PanelLabel(TPNumber) + " - music sharing list");
                         //also ALL MUSIC OFF - the current zone volume feedback should go to 0 but it doesn't
 
                     }
@@ -548,7 +550,7 @@ namespace ACS_4Series_Template_V3.Music
                             }
                         }
                         sharingRoomNumber = roomList[zoneButtonNumber];
-                        SendShareSource(sharingRoomNumber, currentASRC, _parent.PanelLabel(TPNumber) + " share");
+                        SendShareSource(sharingRoomNumber, currentASRC, _parent.PanelLabel(TPNumber) + " - music sharing list");
                     }
 
                 }

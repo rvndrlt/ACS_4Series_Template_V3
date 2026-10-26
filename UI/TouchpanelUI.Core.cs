@@ -470,6 +470,8 @@ namespace ACS_4Series_Template_V3.UI
         /// </summary>
         public bool DontInheritSubsystemScenario { get; set; }
         public bool IsConnectedRemotely { get; set; }
+        /// <summary>When the panel last came online; MinValue while offline. Read by the [BOOT] log.</summary>
+        public DateTime OnlineSince { get; set; } = DateTime.MinValue;
         public bool SrcSharingButtonFB { get; set; }
         public ushort CurrentVSrcGroupNum { get; set; }
         public ushort CurrentChannelGroupNum { get; set; } = 1;
@@ -845,6 +847,7 @@ namespace ACS_4Series_Template_V3.UI
         private void ConnectionStatusChange(GenericBase currentDevice, OnlineOfflineEventArgs args)
         {
             CrestronConsole.PrintLine(LogHeader + "Connection Status Changed: {0} {1}", currentDevice.Name, args.DeviceOnLine);
+            this.OnlineSince = args.DeviceOnLine ? DateTime.Now : DateTime.MinValue;
             if (_parent != null)
             {
                 // Every panel type, TSR-310s included: a remote or panel that connects just before a

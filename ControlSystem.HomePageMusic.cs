@@ -180,7 +180,7 @@ namespace ACS_4Series_Template_V3
                             ushort audioID = room.AudioID;
                             if (logging) CrestronConsole.PrintLine("HMZDIAG PowerOff slot={0} Room={1} AudioID={2}", capturedIndex, room.Name, audioID);
                             if (audioID > 0)
-                                musicSystemControl.SwitcherSelectMusicSource(audioID, 0, PanelLabel(TPNumber) + " home music power off");
+                                musicSystemControl.SwitcherSelectMusicSource(audioID, 0, PanelLabel(TPNumber) + " - home page Audio: room power off");
                             // HomePageMusicStatusText will be called via MusicSrcStatusChanged event
                         }
                     };
@@ -950,7 +950,7 @@ namespace ACS_4Series_Template_V3
                     {
                         try
                         {
-                            musicSystemControl.SwitcherSelectMusicSource(audioID, newSrc, PanelLabel(TPNumber) + " change group source");
+                            musicSystemControl.SwitcherSelectMusicSource(audioID, newSrc, PanelLabel(TPNumber) + " - home page Audio: change group source");
                         }
                         catch (Exception ex)
                         {

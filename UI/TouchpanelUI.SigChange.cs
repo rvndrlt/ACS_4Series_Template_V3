@@ -124,6 +124,14 @@ namespace ACS_4Series_Template_V3.UI
                     return;
                 }
 
+                // Boot timeline (raw serial 1572) from HTML panels — [BOOT], one per page load.
+                if (args.Sig.Number == Diagnostics.PanelHealth.BootJoin && this.HTML_UI
+                    && _parent.panelHealth != null)
+                {
+                    _parent.panelHealth.LogBoot(this.Number, args.Sig.StringValue);
+                    return;
+                }
+
                 // Doorbell chime report (raw serial 1557) from HTML panels.
                 if (args.Sig.Number == Cameras.CameraManager.ChimeReportJoin && this.HTML_UI
                     && _parent.cameraManager != null)
@@ -270,6 +278,16 @@ namespace ACS_4Series_Template_V3.UI
                     // intercom state — anything only pushed on panel-online. Re-push it here.
                     _parent.ResendHtmlPanelState(this.Number);
 
+                    // The fresh page has lost its copy of the top-level page joins, but this side
+                    // still holds them true, and a bool only goes on the wire when it CHANGES. So
+                    // GoToDefaultPage writing 11 (home) or 100 (room) true again sent nothing, and
+                    // the page-ready pull could not re-drive the very page it exists for. Seen
+                    // 2026-10-26 on Crestron One iPhones: black loader, then blank white, until
+                    // Room List (which drops 11) made the next Home a real change. Dropping both
+                    // here makes the re-assert below a real false->true transition.
+                    this.UserInterface.BooleanInput[11].BoolValue = false;
+                    this.UserInterface.BooleanInput[100].BoolValue = false;
+
                     _parent.GoToDefaultPage(this.Number, true);
                 }
                 return;
@@ -395,9 +413,12 @@ namespace ACS_4Series_Template_V3.UI
             }
             else if (args.Sig.Number > 530 && args.Sig.Number < 540)
             {
-                if (this.TSR310 != null && args.Sig.BoolValue)
+                if (this.TSR310 != null)
                 {
-                    HandleTSRAudioSourceSelect(args);
+                    // Same press/release audit as the video source buttons above: a ghost press
+                    // can hit the audio source list just as easily.
+                    NoteTSRSourceEdge(args);
+                    if (args.Sig.BoolValue) HandleTSRAudioSourceSelect(args);
                 }
             }
             else if (args.Sig.Number > 600 && args.Sig.Number < 701)
@@ -637,20 +658,23 @@ namespace ACS_4Series_Template_V3.UI
                 case 148://audio off, video stays on
                     HandleMusicOff();
                     ClearTSRAudioSourceFB();
+                    ClearTSRSubsystemPageAfterOff();
                     break;
                 case 149://video off, audio stays on
                     this.videoPageFlips(0);
                     this.videoButtonFB(0);
                     _parent.videoSystemControl.SelectVideoSourceFromTP(tpNumber, 0, "power page Video Off (149)");
+                    ClearTSRSubsystemPageAfterOff();
                     break;
                 case 150:
                     this.videoPageFlips(0);
                     this.videoButtonFB(0);
                     _parent.videoSystemControl.SelectVideoSourceFromTP(tpNumber, 0, "power page Room Off (150)");
-                    _parent.musicSystemControl.PanelSelectMusicSource(tpNumber, 0);
+                    _parent.musicSystemControl.PanelSelectMusicSource(tpNumber, 0, "TSR power page: Room Off (150)");
                     ushort audioID = _parent.manager.RoomZ[this.CurrentRoomNum].AudioID;
                     _parent.musicSystemControl.SwitcherAudioZoneOff(audioID);
                     ClearTSRAudioSourceFB();
+                    ClearTSRSubsystemPageAfterOff();
                     break;
                 case 160:
                     SleepFormatLiftMenu("SLEEP", 30);
@@ -994,7 +1018,7 @@ namespace ACS_4Series_Template_V3.UI
             UpdatePowerOffChoice(roomNumber);
         }
 
-        // Press time per TSR source join (501-509), for NoteTSRSourceEdge.
+        // Press time per TSR source join (501-509 video, 531-539 audio), for NoteTSRSourceEdge.
         private readonly System.Collections.Generic.Dictionary<uint, DateTime> _tsrSourcePressedAt = new System.Collections.Generic.Dictionary<uint, DateTime>();
 
         /// <summary>
@@ -1082,14 +1106,33 @@ namespace ACS_4Series_Template_V3.UI
             this.UserInterface.BooleanInput[ProjectorMusicBlockedJoin].BoolValue = visible;
         }
 
+        /// <summary>
+        /// After Audio Off (148) / Video Off (149) / Room Off (150) on a TSR-310, drop the subsystem
+        /// subpages (101-120: the video source list 102 and the audio source list alike) and show
+        /// the room subsystem list. Only on an actual off press - opening the power page (hard key,
+        /// join 1) and its Exit button (a local VTPro flip) never reach here.
+        ///
+        /// WHY (2026-10-26): the power page flips the remote to its home page locally in VTPro,
+        /// but videoPageFlips(0) above only clears the source CONTROL pages (121-143) - the
+        /// processor kept 102 = true. The remote gets 102 back on every wake/reconnect, so after
+        /// a Room Off it could come back with the source list one touch away from turning the TV
+        /// on again (Family Room TV, 10-25 03:05, one press of button 5 after a 00:17 Room Off).
+        /// Same clear the TSR Home hard key does (TSR_310.HomeButtonPress).
+        /// </summary>
+        private void ClearTSRSubsystemPageAfterOff()
+        {
+            if (this.TSR310 == null) return;
+            this.subsystemPageFlips(0);
+        }
+
         private void HandleTSRAudioSourceSelect(SigEventArgs args)
         {
             ushort audioSourceButtonNum = (ushort)(args.Sig.Number - 530);
             ushort asrc = _parent.TranslateButtonNumberToASrc(Number, audioSourceButtonNum);
             if (RefuseMusicForProjector(asrc)) return;
             ushort audioID = _parent.manager.RoomZ[this.CurrentRoomNum].AudioID;
-            _parent.musicSystemControl.PanelSelectMusicSource(Number, asrc);//from the music sources smart object
-            _parent.musicSystemControl.SwitcherSelectMusicSource(audioID,asrc, _parent.PanelLabel(this.Number));//from the music sources smart object
+            _parent.musicSystemControl.PanelSelectMusicSource(Number, asrc, "TSR-310 audio source button (join " + args.Sig.Number + ")");//from the music sources smart object
+            _parent.musicSystemControl.SwitcherSelectMusicSource(audioID,asrc, _parent.PanelLabel(this.Number) + " - TSR-310 audio source button (join " + args.Sig.Number + ")");//from the music sources smart object
             _parent.SetASRCGroup(this.Number, this.CurrentASrcGroupNum);
 
             // TSR-310: set audio subpage directly since CurrentSubsystemIsAudio may be false
@@ -1164,7 +1207,7 @@ namespace ACS_4Series_Template_V3.UI
         {
             this.musicButtonFB(0);
             this.musicPageFlips(0);
-            _parent.MusicRequestNote(_parent.manager.RoomZ[this.CurrentRoomNum].AudioID, 0, _parent.PanelLabel(this.Number),
+            _parent.MusicRequestNote(_parent.manager.RoomZ[this.CurrentRoomNum].AudioID, 0, _parent.PanelLabel(this.Number) + " - Audio Off",
                 "HandleMusicOff", "TouchpanelUI.SigChange.cs", 0);
             _parent.manager.RoomZ[this.CurrentRoomNum].CurrentMusicSrc = 0;
             this.UserInterface.StringInput[3].StringValue = "Off";
@@ -1185,7 +1228,7 @@ namespace ACS_4Series_Template_V3.UI
                     {
                         if (this.MusicRoomsToShareCheckbox[i] == true)
                         {
-                            _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[this.MusicRoomsToShareSourceTo[i]].AudioID, 0, _parent.PanelLabel(this.Number));
+                            _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[this.MusicRoomsToShareSourceTo[i]].AudioID, 0, _parent.PanelLabel(this.Number) + " - Audio Off: shared rooms");
                             if (this.HTML_UI)
                             {
                                 this._HTMLContract.MusicRoomControl[i].musicZoneSelected((sig, wh) => sig.BoolValue = false);
@@ -1285,7 +1328,7 @@ namespace ACS_4Series_Template_V3.UI
                 // silently abandoned the other eight. Catch narrowly, log loudly, keep going.
                 try
                 {
-                    _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, audioSrcNum, _parent.PanelLabel(this.Number));
+                    _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, audioSrcNum, _parent.PanelLabel(this.Number) + " - music sharing: Share To All");
                 }
                 catch (Exception ex)
                 {
@@ -1306,7 +1349,7 @@ namespace ACS_4Series_Template_V3.UI
                     ushort roomNumber = this.MusicRoomsToShareSourceTo[i];
                     if (this.MusicRoomsToShareCheckbox[i])
                     {
-                        _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, 0, _parent.PanelLabel(this.Number));
+                        _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, 0, _parent.PanelLabel(this.Number) + " - music sharing: Unshare All");
                         if (this.HTML_UI)
                         {
                             this._HTMLContract.MusicRoomControl[i].musicZoneSelected((sig, wh) => sig.BoolValue = false);
@@ -1341,7 +1384,7 @@ namespace ACS_4Series_Template_V3.UI
                 {
                     if (room.Value.AudioID > 0)
                     {
-                        _parent.musicSystemControl.SwitcherSelectMusicSource(room.Value.AudioID, 0, _parent.PanelLabel(this.Number));
+                        _parent.musicSystemControl.SwitcherSelectMusicSource(room.Value.AudioID, 0, _parent.PanelLabel(this.Number) + " - music: All Off");
                     }
                 }
             }

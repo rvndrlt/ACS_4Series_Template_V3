@@ -36,6 +36,7 @@ namespace ACS_4Series_Template_V3.Diagnostics
         public const ushort ReportJoin = 1558;   // serial HTML→C#
         public const ushort CommandJoin = 1559;  // serial C#→HTML
         public const ushort TraceJoin = 1571;    // serial HTML→C# (tapTrace.js) — see TapTrace
+        public const ushort BootJoin = 1572;     // serial HTML→C# (bootTimeline.js) — see LogBoot
 
         private const string Tag = "[PANELMEM]";
 
@@ -120,6 +121,88 @@ namespace ACS_4Series_Template_V3.Diagnostics
             catch (Exception ex)
             {
                 ErrorLog.Error("{0} bad report from TP-{1}: {2} ({3})", Tag, tpNumber, ex.Message, json);
+            }
+        }
+
+        // bootTimeline.js step keys -> names for the log, in the order they normally happen.
+        private static readonly string[][] BootSteps =
+        {
+            new[] { "sc", "script" }, new[] { "dm", "dom" }, new[] { "ld", "load" },
+            new[] { "sh", "shell" }, new[] { "hd", "homeDom" }, new[] { "ln", "link" },
+            new[] { "ds", "descriptor" }, new[] { "pj", "pageJoin" }, new[] { "vs", "shown" },
+            new[] { "lo", "loaderOff" }, new[] { "tr", "templateReady" }
+        };
+
+        /// <summary>
+        /// Entry point from TouchpanelUI.SigChange for serial 1572: one [BOOT] line per page load,
+        /// saying how long each step took from the start of the load to a page on screen.
+        ///
+        /// Why (2026-10-26): Crestron One iPhones sat on the loader for 10-17s and nothing said
+        /// whether the time went to the web app, the link, or this program. The line names the
+        /// biggest gap, and "panel online Xs before" splits the two halves: a large value means
+        /// the link was up long before the page asked for anything (the page side was slow); a
+        /// small one means the page was waiting on the connection.
+        /// </summary>
+        public void LogBoot(ushort tpNumber, string json)
+        {
+            if (string.IsNullOrEmpty(json)) { return; }
+            try
+            {
+                JObject o = JObject.Parse(json);
+                var steps = new List<KeyValuePair<string, double>>();
+                foreach (var s in BootSteps)
+                {
+                    double? d = (double?)o[s[0]];
+                    if (!d.HasValue) { continue; }
+                    string name = s[0] == "pj" && o["j"] != null ? "join" + (int)o["j"] : s[1];
+                    steps.Add(new KeyValuePair<string, double>(name, d.Value / 10.0));
+                }
+                steps.Sort((a, b) => a.Value.CompareTo(b.Value));
+
+                var sb = new System.Text.StringBuilder();
+                string slowest = "";
+                double slowestGap = -1;
+                for (int i = 0; i < steps.Count; i++)
+                {
+                    if (i > 0)
+                    {
+                        sb.Append(", ");
+                        double gap = steps[i].Value - steps[i - 1].Value;
+                        if (gap > slowestGap)
+                        {
+                            slowestGap = gap;
+                            slowest = string.Format("{0}->{1} {2:0.0}s", steps[i - 1].Key, steps[i].Key, gap);
+                        }
+                    }
+                    sb.AppendFormat("{0} {1:0.0}", steps[i].Key, steps[i].Value);
+                }
+
+                double? shownAt = (double?)o["vs"];
+                string panel = "TP-" + tpNumber;
+                string online = "";
+                UI.TouchpanelUI tp;
+                if (_cs.manager != null && _cs.manager.touchpanelZ.TryGetValue(tpNumber, out tp) && tp != null)
+                {
+                    panel += string.Format(" {0} ({1})", tp.Name, tp.IsConnectedRemotely ? "remote" : "local");
+                    if (tp.OnlineSince != DateTime.MinValue)
+                    {
+                        online = string.Format(" | panel online {0:0.0}s before this report",
+                            (DateTime.Now - tp.OnlineSince).TotalSeconds);
+                    }
+                }
+
+                string line = string.Format("[BOOT] {0} page on screen at {1} | {2} | slowest: {3} | {4} page-ready pulls{5}",
+                    panel,
+                    shownAt.HasValue ? (shownAt.Value / 10.0).ToString("0.0") + "s" : "?",
+                    sb, slowest.Length > 0 ? slowest : "n/a",
+                    (int?)o["p"] ?? 0, online);
+
+                CrestronConsole.PrintLine(line);
+                ErrorLog.Warn(line);
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Error("[BOOT] bad report from TP-{0}: {1} ({2})", tpNumber, ex.Message, json);
             }
         }
 
