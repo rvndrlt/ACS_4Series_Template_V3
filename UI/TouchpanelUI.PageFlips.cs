@@ -20,7 +20,6 @@ namespace ACS_4Series_Template_V3.UI
         private bool _lastVideoSubsystemState = false;
         private ushort _lastMusicPageFlip = ushort.MaxValue;
         private bool _lastMusicSubsystemState = false;
-        private bool _lastMusicHomePageState = false;
         public bool SuppressNextWholeHouseZoneFlip { get; set; }
         // When the suppress flag was armed (set on Home press). The stale whole-house zone echo
         // we want to swallow arrives within a few hundred ms of Home; a real user room press only
@@ -44,7 +43,6 @@ namespace ACS_4Series_Template_V3.UI
         {
             _lastMusicPageFlip = ushort.MaxValue;
             _lastMusicSubsystemState = false;
-            _lastMusicHomePageState = false;
         }
 
         public void subsystemPageFlips(ushort pageNumber)

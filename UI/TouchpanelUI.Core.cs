@@ -22,7 +22,6 @@ namespace ACS_4Series_Template_V3.UI
     public partial class TouchpanelUI
     {
         #region Private Fields
-        private bool _previousBool100State = false;
         private CTimer _sleepFormatLiftTimer;
         private CTimer _connectionStatusCheckTimer;
         private DeviceExtender _ethernetExtender;

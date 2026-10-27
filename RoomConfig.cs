@@ -531,7 +531,6 @@ namespace ACS_4Series_Template_V3.Room
         private ushort _currentHeatSetpoint;
         private ushort _currentCoolSetpoint;
         private ushort _currentAutoSingleSetpoint;
-        private ushort _currentSetpoint;
         private string _climateMode;
         private string _hvacStatusText;
         private string _hvacStatusTextPlain;

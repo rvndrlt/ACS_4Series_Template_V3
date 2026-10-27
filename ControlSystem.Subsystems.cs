@@ -38,35 +38,30 @@ namespace ACS_4Series_Template_V3
                 manager.touchpanelZ[TPNumber].CurrentSubsystemIsVideo = false;
                 manager.touchpanelZ[TPNumber].CurrentSubsystemIsShades = false;
 
-                for (ushort i = 0; i < manager.SubsystemZ.Count; i++)
+                string subsystemName = manager.SubsystemZ[subsystemNumber].Name.ToUpper();
+
+                if (subsystemName == "VIDEO")
                 {
-                    string subsystemName = manager.SubsystemZ[subsystemNumber].Name.ToUpper();
-
-                    if (subsystemName == "VIDEO")
-                    {
-                        manager.touchpanelZ[TPNumber].CurrentSubsystemIsVideo = true;
-                        SetRoomVolumeTarget(currentRoomNum, true);//explicit VIDEO selection -> volume follows video
-                    }
-                    else if (subsystemName == "AUDIO" || subsystemName == "MUSIC")
-                    {
-                        manager.touchpanelZ[TPNumber].CurrentSubsystemIsAudio = true;
-                        SetRoomVolumeTarget(currentRoomNum, false);//explicit AUDIO selection -> volume follows audio
-                    }
-                    else if (subsystemName == "HVAC" || subsystemName == "CLIMATE")
-                    {
-                        manager.touchpanelZ[TPNumber].CurrentSubsystemIsClimate = true;
-                        manager.touchpanelZ[TPNumber].CurrentClimateID = manager.RoomZ[currentRoomNum].ClimateID;
-                    }
-                    else if (subsystemName == "LIGHTS" || subsystemName == "LIGHTING")
-                    {
-                        manager.touchpanelZ[TPNumber].CurrentSubsystemIsLights = true;
-                    }
-                    else if (subsystemName == "SHADES" || subsystemName == "WINDOWS" || subsystemName == "BLINDS" || subsystemName == "DRAPES")
-                    {
-                        manager.touchpanelZ[TPNumber].CurrentSubsystemIsShades = true;
-                    }
-
-                    break;
+                    manager.touchpanelZ[TPNumber].CurrentSubsystemIsVideo = true;
+                    SetRoomVolumeTarget(currentRoomNum, true);//explicit VIDEO selection -> volume follows video
+                }
+                else if (subsystemName == "AUDIO" || subsystemName == "MUSIC")
+                {
+                    manager.touchpanelZ[TPNumber].CurrentSubsystemIsAudio = true;
+                    SetRoomVolumeTarget(currentRoomNum, false);//explicit AUDIO selection -> volume follows audio
+                }
+                else if (subsystemName == "HVAC" || subsystemName == "CLIMATE")
+                {
+                    manager.touchpanelZ[TPNumber].CurrentSubsystemIsClimate = true;
+                    manager.touchpanelZ[TPNumber].CurrentClimateID = manager.RoomZ[currentRoomNum].ClimateID;
+                }
+                else if (subsystemName == "LIGHTS" || subsystemName == "LIGHTING")
+                {
+                    manager.touchpanelZ[TPNumber].CurrentSubsystemIsLights = true;
+                }
+                else if (subsystemName == "SHADES" || subsystemName == "WINDOWS" || subsystemName == "BLINDS" || subsystemName == "DRAPES")
+                {
+                    manager.touchpanelZ[TPNumber].CurrentSubsystemIsShades = true;
                 }
             }
             catch (Exception ex)
