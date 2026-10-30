@@ -854,6 +854,7 @@ namespace ACS_4Series_Template_V3
                     }
                 }
                 if (lightingScenario2Control != null) lightingScenario2Control.PushWholeHouseFireplaceStatus(TPNumber);
+                if (shadesScenario2Control != null) shadesScenario2Control.PushWholeHouseShadeStatus(TPNumber);
             }
             else
             {

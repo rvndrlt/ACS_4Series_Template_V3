@@ -102,7 +102,7 @@ namespace ACS_4Series_Template_V3.UI
                     }
                     else if (subName.ToUpper().Contains("SHADE") || subName.ToUpper().Contains("DRAPE"))
                     {
-                        SetSubsystemStatus(capturedIndex, "");
+                        SubscribeToShadeSubsystem(room, capturedIndex, capturedRoomNumber);
                     }
                     else if (subName.ToUpper().Contains("AUDIO") || subName.ToUpper().Contains("MUSIC"))
                     {
@@ -303,6 +303,29 @@ namespace ACS_4Series_Template_V3.UI
             };
             room.VideoStatusTextOffChanged += subscription;
             TrackSubscription("subsystem", () => room.VideoStatusTextOffChanged -= subscription);
+        }
+
+        private void SubscribeToShadeSubsystem(RoomConfig room, ushort index, ushort expectedRoomNumber)
+        {
+            var shades = _parent.shadesScenario2Control;
+            if (shades == null)
+            {
+                SetSubsystemStatus(index, "");
+                return;
+            }
+
+            SetSubsystemStatus(index, shades.RoomShadeStatus(room.ShadesID));
+
+            Action subscription = () =>
+            {
+                // Only update if this is still for our current room
+                if (this.CurrentRoomNum == expectedRoomNumber)
+                {
+                    SetSubsystemStatus(index, shades.RoomShadeStatus(room.ShadesID));
+                }
+            };
+            shades.ShadeStatusChanged += subscription;
+            TrackSubscription("subsystem", () => shades.ShadeStatusChanged -= subscription);
         }
 
         private void SubscribeToFireplaceSubsystem(RoomConfig room, ushort index, ushort expectedRoomNumber)

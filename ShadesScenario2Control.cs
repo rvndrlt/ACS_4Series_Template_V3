@@ -40,6 +40,8 @@ namespace ACS_4Series_Template_V3
     ///   1401 + slot*20 + shade index. Set for a shade driven by phantom keypad buttons, which
     ///   can be pressed but not positioned. False is the legacy meaning - the panel shows its
     ///   slider - so a program that never drives these changes nothing.
+    /// Serial 701-800 (global, copied onto every bank): one summary per shade room, for the
+    ///   subsystem buttons' status text. A program that never drives these leaves them blank.
     /// PANEL BANKS. One EISC carries twenty panel slots, and the block layout below is what
     /// both ends agree on, so a job with more than twenty touchpanels gets more EISCs rather
     /// than a wider map. Slots run straight through the banks - panel 21 is bank 1 slot 0,
@@ -842,6 +844,155 @@ namespace ACS_4Series_Template_V3
             }
         }
 
+        // ─── Subsystem button status text ──────────────────────────────────
+
+        // Summaries from RoomShadeManager, one serial per shade room. Must match that class.
+        private const uint S_ROOM_SUMMARY_BASE = 701;    // 701-800
+        private const uint MAX_SUMMARY_ROOMS = 100;
+
+        private readonly object summaryLock = new object();
+        private readonly Dictionary<uint, string> summaryRaw = new Dictionary<uint, string>();
+        private readonly Dictionary<uint, ShadeRoomSummary> summaries = new Dictionary<uint, ShadeRoomSummary>();
+
+        /// <summary>Some shade room's summary changed. Room buttons re-read their text on this.</summary>
+        public event Action ShadeStatusChanged;
+
+        private void HandleRoomSummary(uint join, string value)
+        {
+            lock (summaryLock)
+            {
+                // Every bank carries a copy, so each change arrives once per bank.
+                string previous;
+                if (summaryRaw.TryGetValue(join, out previous) && previous == (value ?? string.Empty)) return;
+                summaryRaw[join] = value ?? string.Empty;
+
+                ShadeRoomSummary parsed = ParseSummary(value);
+                if (parsed != null) summaries[join] = parsed;
+                else summaries.Remove(join);
+            }
+
+            foreach (var kv in cs.manager.touchpanelZ) PushWholeHouseShadeStatus(kv.Key);
+            var changed = ShadeStatusChanged;
+            if (changed != null) changed();
+        }
+
+        /// <summary>The status for a room's Shades button. Blank if nothing is known about it.</summary>
+        public string RoomShadeStatus(ushort shadesID)
+        {
+            if (shadesID == 0) return string.Empty;
+            lock (summaryLock)
+            {
+                return RoomStatusText(summaries.Values.FirstOrDefault(s => s.ShadesID == shadesID));
+            }
+        }
+
+        /// <summary>Writes the whole-house text to this panel's Shades tile, if its home page has one.</summary>
+        public void PushWholeHouseShadeStatus(ushort tpNumber)
+        {
+            if (cs == null || cs.manager == null || !cs.manager.touchpanelZ.ContainsKey(tpNumber)) return;
+            var tp = cs.manager.touchpanelZ[tpNumber];
+            if (tp == null || !tp.HTML_UI || tp._HTMLContract == null) return;
+
+            ushort scenario = tp.HomePageScenario;
+            if (scenario == 0 || !cs.manager.WholeHouseSubsystemScenarioZ.ContainsKey(scenario)) return;
+
+            string status = WholeHouseShadeStatus();
+            var subs = cs.manager.WholeHouseSubsystemScenarioZ[scenario].WholeHouseSubsystems;
+            for (int i = 0; i < subs.Count && i < tp._HTMLContract.WholeHouseSubsystem.Length; i++)
+            {
+                ushort subNum = subs[i].SubsystemNumber;
+                if (!cs.manager.SubsystemZ.ContainsKey(subNum)) continue;
+                string name = cs.manager.SubsystemZ[subNum].Name.ToUpper();
+                if (!name.Contains("SHADE") && !name.Contains("DRAPE")) continue;
+                tp._HTMLContract.WholeHouseSubsystem[i].SubsystemStatus((sig, wh) => sig.StringValue = status);
+            }
+        }
+
+        /// <summary>Only rooms this program knows, under the name the panels already show for them.</summary>
+        private string WholeHouseShadeStatus()
+        {
+            var named = new List<KeyValuePair<string, ShadeRoomSummary>>();
+            lock (summaryLock)
+            {
+                foreach (var summary in summaries.Values)
+                {
+                    var room = cs.manager.RoomZ.Values.FirstOrDefault(r => r.ShadesID == summary.ShadesID);
+                    if (room != null) named.Add(new KeyValuePair<string, ShadeRoomSummary>(room.Name, summary));
+                }
+            }
+            return WholeHouseStatusText(named);
+        }
+
+        #region Shade status wording
+        private class ShadeRoomSummary
+        {
+            public ushort ShadesID;
+            public int Known;
+            public int Open;
+            public int FullyOpen;
+            public int Unknown;
+            public int Percent;
+            public string OpenGroup;
+        }
+
+        /// <summary>Reads RoomShadeManager's "shadesID;known;open;fullyOpen;unknown;percent;group".</summary>
+        private static ShadeRoomSummary ParseSummary(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return null;
+            string[] parts = value.Split(new[] { ';' }, 7);
+            if (parts.Length != 7) return null;
+
+            var s = new ShadeRoomSummary { OpenGroup = parts[6] };
+            bool ok = ushort.TryParse(parts[0], out s.ShadesID)
+                && int.TryParse(parts[1], out s.Known)
+                && int.TryParse(parts[2], out s.Open)
+                && int.TryParse(parts[3], out s.FullyOpen)
+                && int.TryParse(parts[4], out s.Unknown)
+                && int.TryParse(parts[5], out s.Percent);
+            return ok ? s : null;
+        }
+
+        /// <summary>
+        /// Open is the part that matters, so a mix counts the open ones. A shade with no known
+        /// state rules out "All": it could be either, and saying so would be a false claim.
+        /// </summary>
+        private static string RoomStatusText(ShadeRoomSummary s)
+        {
+            if (s == null || s.Known == 0) return string.Empty;
+            if (s.Unknown > 0)
+            {
+                if (s.Open == 0) return string.Empty;
+                return s.Open == 1 ? "1 shade is open" : s.Open + " shades are open";
+            }
+            if (s.Percent >= 0)
+            {
+                if (s.Open == 0) return "Shade is closed";
+                return s.FullyOpen == 1 ? "Shade is open" : "Shade is " + s.Percent + "% open";
+            }
+            if (s.OpenGroup.Length > 0) return s.OpenGroup + " are open";
+            if (s.Open == 0) return "All shades are closed";
+            if (s.FullyOpen == s.Known) return "All shades are open";
+            if (s.Open == s.Known) return "Shades are partly open";
+            return s.Open + " of " + s.Known + (s.Open == 1 ? " shades is open" : " shades are open");
+        }
+
+        /// <summary>Names rooms rather than counting shades: "12 of 40" does not say where to look.</summary>
+        private static string WholeHouseStatusText(List<KeyValuePair<string, ShadeRoomSummary>> rooms)
+        {
+            var withShades = rooms.Where(r => r.Value.Known + r.Value.Unknown > 0).ToList();
+            if (withShades.Count == 0) return string.Empty;
+
+            bool anyUnknown = withShades.Any(r => r.Value.Unknown > 0);
+            var open = withShades.Where(r => r.Value.Open > 0).ToList();
+
+            if (open.Count == 0) return anyUnknown ? string.Empty : "All shades are closed";
+            if (!anyUnknown && withShades.All(r => r.Value.FullyOpen == r.Value.Known)) return "All shades are open";
+            return open.Count == 1
+                ? open[0].Key + " shades are open"
+                : "Shades are open in " + open.Count + " rooms";
+        }
+        #endregion
+
         // ─── EISC Feedback → HTML Contract ─────────────────────────────────
 
         private void EISC_SigChangeHandler(GenericBase currentDevice, SigEventArgs args)
@@ -1117,6 +1268,12 @@ namespace ACS_4Series_Template_V3
                         tp2._HTMLContract.ShadesHouseScene[houseIdx].houseSceneName((sig, wh) => sig.StringValue = value);
                 }
                 if (HouseSceneMetadataChanged != null) HouseSceneMetadataChanged();
+                return;
+            }
+
+            if (sigNumber >= S_ROOM_SUMMARY_BASE && sigNumber < S_ROOM_SUMMARY_BASE + MAX_SUMMARY_ROOMS)
+            {
+                HandleRoomSummary(sigNumber, value);
                 return;
             }
 
