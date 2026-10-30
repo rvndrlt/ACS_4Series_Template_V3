@@ -116,9 +116,24 @@ namespace ACS_4Series_Template_V3
             if (room == null || room.LightsID == 0 || room.Name.ToUpper() == "GLOBAL") return;
 
             if (lightingScenario2Control != null)
-                room.LightsAreOff = lightingScenario2Control.GetRoomLightsAreOff(room.LightsID);
+            {
+                // Link down: keep what we have rather than reading every room as on. Either this
+                // program has just loaded, or the lighting program is mid-load.
+                if (lightingScenario2Control.RoomStatusLive)
+                    room.LightsAreOff = lightingScenario2Control.GetRoomLightsAreOff(room.LightsID);
+            }
             else if (lightingEISC != null)
                 room.LightsAreOff = lightingEISC.BooleanOutput[room.LightsID].BoolValue;
+        }
+
+        /// <summary>The lighting program has finished reading every room, so read them all back.</summary>
+        internal void RefreshAllRoomLightsStatus()
+        {
+            if (manager == null || manager.RoomZ == null) return;
+            foreach (var room in manager.RoomZ)
+            {
+                RefreshRoomLightsStatus(room.Value);
+            }
         }
 
         public void SelectWholeHouseFloor(ushort TPNumber, ushort floorButtonNumber)

@@ -180,6 +180,9 @@ namespace ACS_4Series_Template_V3.UI
 
         private void SubscribeToLightSubsystem(RoomConfig room, ushort index, ushort expectedRoomNumber)
         {
+            // Same reason as SubscribeWholeHouseToLights: a lights-on room raises no event of its
+            // own, so the cached text can still be blank when the panel arrives here.
+            _parent.RefreshRoomLightsStatus(room);
             SetSubsystemStatus(index, room.LightStatusText);
 
             Action<ushort, string> subscription = (rNumber, status) =>

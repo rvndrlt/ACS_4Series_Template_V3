@@ -341,6 +341,7 @@ namespace ACS_4Series_Template_V3
             {
                 var eisc = new ThreeSeriesTcpIpEthernetIntersystemCommunications(ipIds[i], address, cs);
                 eisc.SigChange += new SigEventHandler(EISC_SigChangeHandler);
+                if (i == 0) eisc.OnlineStatusChange += OnShadeLinkChanged;
                 eiscs[i] = eisc;
 
                 var resp = eisc.Register();
@@ -863,7 +864,8 @@ namespace ACS_4Series_Template_V3
             {
                 // Every bank carries a copy, so each change arrives once per bank.
                 string previous;
-                if (summaryRaw.TryGetValue(join, out previous) && previous == (value ?? string.Empty)) return;
+                summaryRaw.TryGetValue(join, out previous);
+                if ((previous ?? string.Empty) == (value ?? string.Empty)) return;
                 summaryRaw[join] = value ?? string.Empty;
 
                 ShadeRoomSummary parsed = ParseSummary(value);
@@ -875,6 +877,44 @@ namespace ACS_4Series_Template_V3
             var changed = ShadeStatusChanged;
             if (changed != null) changed();
         }
+
+        /// <summary>
+        /// The link came up, which is what this program sees after its own load. The lighting
+        /// program may not be about to say anything, so read what it left on the wire, after a
+        /// moment for those values to land.
+        /// </summary>
+        private void OnShadeLinkChanged(GenericBase device, OnlineOfflineEventArgs args)
+        {
+            if (!args.DeviceOnLine) return;
+            StopLinkRefreshTimer();
+            _linkRefreshTimer = new CTimer(o =>
+            {
+                try
+                {
+                    var eisc = shadesEISC;
+                    if (eisc == null) return;
+                    for (uint join = S_ROOM_SUMMARY_BASE; join < S_ROOM_SUMMARY_BASE + MAX_SUMMARY_ROOMS; join++)
+                    {
+                        HandleRoomSummary(join, eisc.StringOutput[join].StringValue);
+                    }
+                }
+                catch (Exception e)
+                {
+                    ErrorLog.Error("ShadesS2: room summary refresh failed: {0}", e.Message);
+                }
+            }, LINK_REFRESH_DELAY_MS);
+        }
+
+        private void StopLinkRefreshTimer()
+        {
+            if (_linkRefreshTimer == null) return;
+            _linkRefreshTimer.Stop();
+            _linkRefreshTimer.Dispose();
+            _linkRefreshTimer = null;
+        }
+
+        private const int LINK_REFRESH_DELAY_MS = 1500;
+        private CTimer _linkRefreshTimer;
 
         /// <summary>The status for a room's Shades button. Blank if nothing is known about it.</summary>
         public string RoomShadeStatus(ushort shadesID)
@@ -973,7 +1013,7 @@ namespace ACS_4Series_Template_V3
             if (s.Open == 0) return "All shades are closed";
             if (s.FullyOpen == s.Known) return "All shades are open";
             if (s.Open == s.Known) return "Shades are partly open";
-            return s.Open + " of " + s.Known + (s.Open == 1 ? " shades is open" : " shades are open");
+            return s.Open + " of " + s.Known + " shades are open";
         }
 
         /// <summary>Names rooms rather than counting shades: "12 of 40" does not say where to look.</summary>
@@ -1345,6 +1385,7 @@ namespace ACS_4Series_Template_V3
                 timer.Dispose();
             }
             _pulseTimers.Clear();
+            StopLinkRefreshTimer();
 
             if (_saveConfirmTimer != null)
             {

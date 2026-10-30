@@ -102,6 +102,10 @@ namespace ACS_4Series_Template_V3
         // Global analog joins for house-scene metadata (not per-panel block based)
         private const int A_NUM_HOUSE_SCENES = 521;
 
+        // Global: bumped when every room's status digital (1000+lightsID) is real. A lights-on
+        // room leaves its digital false, the unset state, so it raises no event of its own.
+        private const uint A_ROOM_STATUS_REV = 523;
+
         // Offsets within each panel's serial block
         private const int S_SCENE_NAME = 1;     // 1-10 (output)
         private const int S_LOAD_NAME = 11;     // 11-30 (output)
@@ -371,6 +375,7 @@ namespace ACS_4Series_Template_V3
                 var bankEisc = new ThreeSeriesTcpIpEthernetIntersystemCommunications(
                     ipIds[i], address, cs);
                 bankEisc.SigChange += new SigEventHandler(EISC_SigChangeHandler);
+                if (i == 0) bankEisc.OnlineStatusChange += OnLightingLinkChanged;
                 eiscs[i] = bankEisc;
 
                 var bankResp = bankEisc.Register();
@@ -414,6 +419,49 @@ namespace ACS_4Series_Template_V3
             if (lightingEISC2 == null || lightsID == 0) return false;
             return GetGlobalBoolOut((uint)(D_ROOM_STATUS_BASE + lightsID));
         }
+
+        /// <summary>
+        /// Whether the digitals GetRoomLightsAreOff reads mean anything. Before the link is up
+        /// they are all false, which would read as every room being on.
+        /// </summary>
+        public bool RoomStatusLive
+        {
+            get { return lightingEISC2 != null && lightingEISC2.IsOnline; }
+        }
+
+        /// <summary>
+        /// The link came up, which is what this program sees after its own load. The lighting
+        /// program may have finished long ago and not be about to say anything, so read what it
+        /// left on the wire, after a moment for those values to land. A revision of 0 means it
+        /// has not read Lutron yet, and the revision itself will say when it has.
+        /// </summary>
+        private void OnLightingLinkChanged(GenericBase device, OnlineOfflineEventArgs args)
+        {
+            if (!args.DeviceOnLine) return;
+            StopLinkRefreshTimer();
+            _linkRefreshTimer = new CTimer(o =>
+            {
+                try
+                {
+                    if (GetGlobalAnalogOut(A_ROOM_STATUS_REV) != 0) cs.RefreshAllRoomLightsStatus();
+                }
+                catch (Exception e)
+                {
+                    ErrorLog.Error("LightsS2: room status refresh failed: {0}", e.Message);
+                }
+            }, LINK_REFRESH_DELAY_MS);
+        }
+
+        private void StopLinkRefreshTimer()
+        {
+            if (_linkRefreshTimer == null) return;
+            _linkRefreshTimer.Stop();
+            _linkRefreshTimer.Dispose();
+            _linkRefreshTimer = null;
+        }
+
+        private const int LINK_REFRESH_DELAY_MS = 1500;
+        private CTimer _linkRefreshTimer;
 
         // ─── Panel Registration ────────────────────────────────────────────
 
@@ -791,6 +839,13 @@ namespace ACS_4Series_Template_V3
                 return;
             }
 
+            if (sigNumber == A_ROOM_STATUS_REV)
+            {
+                if (cs.logging) CrestronConsole.PrintLine("LightsS2: EISC analog {0} (roomStatusRev) = {1}", sigNumber, value);
+                cs.RefreshAllRoomLightsStatus();
+                return;
+            }
+
             if (HandleFireplaceAnalog(sigNumber, value)) return;
 
             int offsetInBlock;
@@ -1074,6 +1129,7 @@ namespace ACS_4Series_Template_V3
 
         public void Dispose()
         {
+            StopLinkRefreshTimer();
             foreach (var timer in _pulseTimers.Values)
             {
                 timer.Stop();
