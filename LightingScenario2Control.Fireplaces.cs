@@ -188,6 +188,80 @@ namespace ACS_4Series_Template_V3
 
             // A copy: panels register at startup, possibly while the EISC is already publishing.
             foreach (ushort tpNumber in new List<ushort>(tsrPanels)) UpdateTsrFireplaceFeedback(tpNumber);
+
+            foreach (var kv in cs.manager.touchpanelZ) PushWholeHouseFireplaceStatus(kv.Key);
+            var changed = FireplaceStatusChanged;
+            if (changed != null) changed();
+        }
+
+        // ── subsystem button status text ───────────────────────────────────
+
+        /// <summary>Some fireplace changed. Room subsystem buttons re-read their text on this.</summary>
+        public event Action FireplaceStatusChanged;
+
+        /// <summary>
+        /// A room's Fireplace button. Matched on lightsID, as FireplaceForPanel and the catalog
+        /// are, so rooms sharing a lighting room share the text. Blank if the room's subsystem
+        /// list offers a Fireplace button but no fireplace is mapped to it: saying "off" would
+        /// be a claim about a fireplace we know nothing about.
+        /// </summary>
+        public string RoomFireplaceStatus(Room.RoomConfig room)
+        {
+            if (room == null || room.LightsID == 0) return string.Empty;
+            bool found = false;
+            for (int i = 0; i < fpCount; i++)
+            {
+                if (fpRoom[i] != room.LightsID) continue;
+                if (fpIsOn[i]) return "Fireplace is on";
+                found = true;
+            }
+            return found ? "Fireplace is off" : string.Empty;
+        }
+
+        /// <summary>The whole-house Fireplace button. A house with one fireplace has no need to name it.</summary>
+        private string WholeHouseFireplaceStatus()
+        {
+            if (fpCount == 0) return string.Empty;
+
+            int onCount = 0;
+            int lastOn = -1;
+            for (int i = 0; i < fpCount; i++)
+            {
+                if (!fpIsOn[i]) continue;
+                onCount++;
+                lastOn = i;
+            }
+
+            if (fpCount == 1) return onCount == 1 ? "Fireplace is on" : "Fireplace is off";
+            if (onCount == 0) return "All fireplaces are off";
+            if (onCount > 1) return onCount + " fireplaces are on";
+            return string.IsNullOrEmpty(fpName[lastOn])
+                ? "Fireplace is on"
+                : fpName[lastOn] + " fireplace is on";
+        }
+
+        /// <summary>
+        /// Writes the whole-house text to this panel's Fireplace tile, if its home page has one.
+        /// HTML only: the native whole-house list has no status serial.
+        /// </summary>
+        public void PushWholeHouseFireplaceStatus(ushort tpNumber)
+        {
+            if (cs == null || cs.manager == null || !cs.manager.touchpanelZ.ContainsKey(tpNumber)) return;
+            var tp = cs.manager.touchpanelZ[tpNumber];
+            if (tp == null || !tp.HTML_UI || tp._HTMLContract == null) return;
+
+            ushort scenario = tp.HomePageScenario;
+            if (scenario == 0 || !cs.manager.WholeHouseSubsystemScenarioZ.ContainsKey(scenario)) return;
+
+            string status = WholeHouseFireplaceStatus();
+            var subs = cs.manager.WholeHouseSubsystemScenarioZ[scenario].WholeHouseSubsystems;
+            for (int i = 0; i < subs.Count && i < tp._HTMLContract.WholeHouseSubsystem.Length; i++)
+            {
+                ushort subNum = subs[i].SubsystemNumber;
+                if (!cs.manager.SubsystemZ.ContainsKey(subNum)) continue;
+                if (!cs.manager.SubsystemZ[subNum].Name.ToUpper().Contains("FIREPLACE")) continue;
+                tp._HTMLContract.WholeHouseSubsystem[i].SubsystemStatus((sig, wh) => sig.StringValue = status);
+            }
         }
 
         /// <summary>One panel asked for the current state (its page just opened).</summary>

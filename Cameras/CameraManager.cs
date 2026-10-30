@@ -241,7 +241,7 @@ namespace ACS_4Series_Template_V3.Cameras
             if (!IsExhausted(tpNumber)) { return false; }
             CrestronConsole.PrintLine(
                 "{0} Cameras: TP-{1} {2} SUPPRESSED - panel is session-exhausted (5+ RTSP session errors in 60 min); " +
-                "retries cannot succeed and only add stream churn. Restart its web app: reloadpanel {1}",
+                "retries cannot succeed and only add stream churn. Fix: panelrecovery restart {1} (reloadpanel does NOT fix it)",
                 Ts(), tpNumber, what);
             return true;
         }
@@ -267,8 +267,8 @@ namespace ACS_4Series_Template_V3.Cameras
 
             string msg = string.Format(
                 "Cameras: TP-{0} has had {1} RTSP session errors (56529/56532) in {2} min - the panel " +
-                "is almost certainly in the exhausted state that only a PANEL REBOOT has fixed (2026-09-01, " +
-                "2026-09-29). Camera video on this panel is likely dead until it is rebooted.",
+                "is almost certainly in the exhausted state. A panel PROJECTRESTART fixes it (2026-10-28; a page " +
+                "reload does not): 'panelrecovery restart {0}', automatic if the panel is in panelRecovery.",
                 tpNumber, times.Count, SessionErrAlarmWindowMin);
             CrestronConsole.PrintLine("{0} {1}", Ts(), msg);
             try { ErrorLog.Warn(msg); } catch { }
@@ -607,7 +607,42 @@ namespace ACS_4Series_Template_V3.Cameras
             if (outcome == "FAILED" || outcome == "STALLED")
             {
                 try { ErrorLog.Notice(line); } catch { }
+
+                // The lockup signature measured 10/24-10/28: hung connecting (4) or stopping (3),
+                // or a session error. A plain silent stall (state -1/1, err 0) is not it.
+                if (state == VideoStateStopping || state == VideoStateConnecting ||
+                    IsSessionError(err) || IsSessionError(a.TransientErr))
+                {
+                    recovery.Suspect(tpNumber, string.Format("{0} state={1} err={2}", outcome, state,
+                        err != 0 ? err : a.TransientErr));
+                }
             }
+            else if (outcome == "OK")
+            {
+                recovery.NoteOk(tpNumber);
+            }
+        }
+
+        /// <summary>
+        /// The panel's page just (re)loaded — a ch5z load, PROJECTRESTART, reboot, or reloadpanel.
+        /// The old page's session errors say nothing about the new one, and left in place they
+        /// kept every retry SUPPRESSED for up to an hour after a restart that had fixed the panel
+        /// (seen 2026-10-28). A page reload that did NOT fix it just earns them again.
+        /// </summary>
+        public void NotePageLoaded(ushort tpNumber)
+        {
+            lock (retryLock)
+            {
+                List<DateTime> errs;
+                if (sessionErrTimesByTp.TryGetValue(tpNumber, out errs) && errs != null) { errs.Clear(); }
+                handshakeByTp[tpNumber] = false;
+            }
+        }
+
+        /// <summary>Console `panelrecovery`.</summary>
+        public void RecoveryCommand(string args)
+        {
+            recovery.Command(args);
         }
 
         // Panels that chime on a ring. Deliberately NOT every panel: a house-wide chime at 3am
@@ -1120,11 +1155,18 @@ namespace ACS_4Series_Template_V3.Cameras
         {
             [JsonProperty("cameras")]
             public List<CameraEntry> Cameras { get; set; }
+
+            // Opt-in: panels whose project is restarted when their video locks up. See PanelRecovery.
+            [JsonProperty("panelRecovery")]
+            public List<PanelRecovery.Entry> PanelRecovery { get; set; }
         }
+
+        private readonly PanelRecovery recovery;
 
         public CameraManager(ControlSystem parent)
         {
             _parent = parent;
+            recovery = new PanelRecovery(parent, tp => { lock (retryLock) { return PageActive(tp); } });
         }
 
         // ─── Config load ────────────────────────────────────────────────────
@@ -1144,11 +1186,13 @@ namespace ACS_4Series_Template_V3.Cameras
                             : new List<CameraEntry>();
                         catalogJson = BuildCatalogJson();
                     }
+                    recovery.Configure(loaded != null ? loaded.PanelRecovery : null);
                     CrestronConsole.PrintLine("Cameras: loaded {0} cameras from {1}", cameras.Count, ConfigFilePath);
                 }
                 else
                 {
                     CrestronConsole.PrintLine("Cameras: no config file ({0})", ConfigFilePath);
+                    recovery.Configure(null);
                     lock (camerasLock)
                     {
                         cameras = new List<CameraEntry>();

@@ -112,6 +112,10 @@ namespace ACS_4Series_Template_V3.UI
                     {
                         SubscribeToVideoSubsystem(room, capturedIndex, capturedRoomNumber);
                     }
+                    else if (subName.ToUpper().Contains("FIREPLACE"))
+                    {
+                        SubscribeToFireplaceSubsystem(room, capturedIndex, capturedRoomNumber);
+                    }
                     else
                     {
                         SetSubsystemStatus(capturedIndex, "");
@@ -299,6 +303,29 @@ namespace ACS_4Series_Template_V3.UI
             };
             room.VideoStatusTextOffChanged += subscription;
             TrackSubscription("subsystem", () => room.VideoStatusTextOffChanged -= subscription);
+        }
+
+        private void SubscribeToFireplaceSubsystem(RoomConfig room, ushort index, ushort expectedRoomNumber)
+        {
+            var lights = _parent.lightingScenario2Control;
+            if (lights == null)
+            {
+                SetSubsystemStatus(index, "");
+                return;
+            }
+
+            SetSubsystemStatus(index, lights.RoomFireplaceStatus(room));
+
+            Action subscription = () =>
+            {
+                // Only update if this is still for our current room
+                if (this.CurrentRoomNum == expectedRoomNumber)
+                {
+                    SetSubsystemStatus(index, lights.RoomFireplaceStatus(room));
+                }
+            };
+            lights.FireplaceStatusChanged += subscription;
+            TrackSubscription("subsystem", () => lights.FireplaceStatusChanged -= subscription);
         }
         #endregion
 

@@ -367,6 +367,22 @@ namespace ACS_4Series_Template_V3
                 "reload a panel's HTML page, no reboot: reloadpanel <tp>",
                 ConsoleAccessLevelEnum.AccessOperator
             );
+            // Auto video-lockup recovery status, or restart a panel's project now (the remedy
+            // proven 2026-10-28; reloadpanel is not enough). Help string under 79 bytes.
+            CrestronConsole.AddNewConsoleCommand(
+                (s) =>
+                {
+                    if (cameraManager == null)
+                    {
+                        CrestronConsole.PrintLine("Cameras: manager not initialized");
+                        return;
+                    }
+                    cameraManager.RecoveryCommand(s);
+                },
+                "panelrecovery",
+                "video lockup recovery; 'panelrecovery restart <tp>' restarts now",
+                ConsoleAccessLevelEnum.AccessOperator
+            );
             CrestronConsole.AddNewConsoleCommand(
                 (s) =>
                 {
@@ -1230,7 +1246,11 @@ namespace ACS_4Series_Template_V3
                 tp == null || !tp.HTML_UI) { return; }
 
             if (quickActionManager != null) { quickActionManager.SendDescriptorTo(tp); }
-            if (cameraManager != null) { cameraManager.SendCatalogTo(tp); }
+            if (cameraManager != null)
+            {
+                cameraManager.NotePageLoaded(TPNumber);
+                cameraManager.SendCatalogTo(tp);
+            }
             if (intercomManager != null) { intercomManager.SendStateTo(tp); }
 
             // Home-page music: the audio tile's "Playing in N rooms" and the zone list's count

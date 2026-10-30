@@ -48,6 +48,10 @@ namespace ACS_4Series_Template_V3.UI
         // transient room subscriptions. This keeps a large fleet (50-60 panels, most idle) from
         // each holding subscriptions for rooms/lists they last viewed. Reset on every interaction.
         private CTimer _idleTimer;
+
+        /// <summary>Last time ResetIdleTimer ran, i.e. someone used the panel. Read by
+        /// Cameras.PanelRecovery so a project restart never lands on a person mid-use.</summary>
+        public DateTime LastInteraction { get; private set; }
         // 1 minute. Set to 0 to disable the idle timeout. Static so it can be tuned at runtime for
         // the whole fleet (e.g. via a console command) without rebuilding.
         private static long IdleTimeoutMs = 60000;
@@ -151,6 +155,7 @@ namespace ACS_4Series_Template_V3.UI
         /// </summary>
         public void ResetIdleTimer()
         {
+            LastInteraction = DateTime.Now;
             if (IdleTimeoutMs <= 0) return;
             if (_idleTimer != null)
             {

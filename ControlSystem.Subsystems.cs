@@ -853,6 +853,7 @@ namespace ACS_4Series_Template_V3
                         manager.touchpanelZ[TPNumber].UserInterface.SmartObjects[14].StringInput[(ushort)(2 * i + 12)].StringValue = manager.SubsystemZ[subsystemNum].IconSerial;
                     }
                 }
+                if (lightingScenario2Control != null) lightingScenario2Control.PushWholeHouseFireplaceStatus(TPNumber);
             }
             else
             {
