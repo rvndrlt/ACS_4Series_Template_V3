@@ -558,7 +558,11 @@ namespace ACS_4Series_Template_V3.UI
         {
             ushort capturedRoomNumber = room.Number;
             ushort capturedIndex = roomIndex;
-            
+
+            // Same reason as SubscribeWholeHouseToLights: a lights-on room raises no event of its
+            // own, so without this RoomStatusText has no lights part until something else reads it.
+            _parent.RefreshRoomLightsStatus(room);
+
             if (this.HTML_UI)
             {
                 this._HTMLContract.Room[roomIndex].zoneStatus2((sig, wh) => sig.StringValue = room.RoomStatusText);
@@ -1001,42 +1005,42 @@ namespace ACS_4Series_Template_V3.UI
 
         private void SubscribeWholeHouseToShades()
         {
+            var shades = _parent.shadesScenario2Control;
             for (ushort j = 0; j < WholeHouseRoomList.Count; j++)
             {
                 RoomConfig room = _parent.manager.RoomZ[WholeHouseRoomList[j]];
                 ushort capturedIndex = j;
-                ushort roomNumber = room.Number;
+                string status = shades != null ? shades.RoomShadeStatus(room.ShadesID) : "";
 
                 if (this.HTML_UI)
                 {
                     this._HTMLContract.WholeHouseZone[j].HouseZoneName((sig, wh) => sig.StringValue = room.Name);
-                    this._HTMLContract.WholeHouseZone[j].HouseZoneStatus((sig, wh) => sig.StringValue = room.ShadeStatusText);
+                    this._HTMLContract.WholeHouseZone[j].HouseZoneStatus((sig, wh) => sig.StringValue = status);
                     this._HTMLContract.WholeHouseZone[j].HouseZoneIcon((sig, wh) => sig.StringValue = _parent.manager.SubsystemZ[CurrentSubsystemNumber].IconHTML);
                 }
                 else if (!this.Type.ToUpper().Contains("TSR"))//skip TSR-310's
                 {
                     this.UserInterface.SmartObjects[10].StringInput[(ushort)(3 * j + 11)].StringValue = room.Name;
-                    this.UserInterface.SmartObjects[10].StringInput[(ushort)(3 * capturedIndex + 12)].StringValue = room.ShadeStatusText;
+                    this.UserInterface.SmartObjects[10].StringInput[(ushort)(3 * capturedIndex + 12)].StringValue = status;
                     this.UserInterface.SmartObjects[10].StringInput[(ushort)(3 * j + 13)].StringValue = _parent.manager.SubsystemZ[CurrentSubsystemNumber].IconSerial;
                 }
 
-                Action<ushort, string> statusSubscription = (rNumber, status) =>
+                if (shades == null) continue;
+
+                Action statusSubscription = () =>
                 {
-                    if (rNumber == roomNumber)
+                    string updated = shades.RoomShadeStatus(room.ShadesID);
+                    if (this.HTML_UI)
                     {
-                        if (this.HTML_UI)
-                        {
-                            this._HTMLContract.WholeHouseZone[capturedIndex].HouseZoneStatus((sig, wh) => sig.StringValue = status);
-                        }
-                        else if (!this.Type.ToUpper().Contains("TSR"))//skip TSR-310's
-                        {
-                            this.UserInterface.SmartObjects[10].StringInput[(ushort)(3 * capturedIndex + 12)].StringValue = status;
-                        }
-                        CrestronConsole.PrintLine("Shade status updated for room {0}: {1}", rNumber, status);
+                        this._HTMLContract.WholeHouseZone[capturedIndex].HouseZoneStatus((sig, wh) => sig.StringValue = updated);
+                    }
+                    else if (!this.Type.ToUpper().Contains("TSR"))//skip TSR-310's
+                    {
+                        this.UserInterface.SmartObjects[10].StringInput[(ushort)(3 * capturedIndex + 12)].StringValue = updated;
                     }
                 };
-                room.ShadeStatusChanged += statusSubscription;
-                TrackSubscription("wholeHouse", () => room.ShadeStatusChanged -= statusSubscription);
+                shades.ShadeStatusChanged += statusSubscription;
+                TrackSubscription("wholeHouse", () => shades.ShadeStatusChanged -= statusSubscription);
             }
         }
         #endregion

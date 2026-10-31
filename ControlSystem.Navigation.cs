@@ -192,6 +192,10 @@ namespace ACS_4Series_Template_V3
                             statusText = room.LightStatusText ?? "";
                             CrestronConsole.PrintLine("Room {0} LightStatusText: {1}", room.Name, statusText);
                         }
+                        else if ((subsystemName.Contains("SHADE") || subsystemName.Contains("DRAPE")) && shadesScenario2Control != null)
+                        {
+                            statusText = shadesScenario2Control.RoomShadeStatus(room.ShadesID);
+                        }
 
                         ushort index = j;
                         string capturedRoomName = roomName;
