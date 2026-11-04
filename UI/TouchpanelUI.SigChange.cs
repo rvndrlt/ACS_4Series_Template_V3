@@ -1218,6 +1218,9 @@ namespace ACS_4Series_Template_V3.UI
             //but the zone never turns off. Mirrors the subsystem-off path (case 149/150).
             ushort audioID = _parent.manager.RoomZ[this.CurrentRoomNum].AudioID;
             _parent.musicSystemControl.SwitcherAudioZoneOff(audioID);
+            //receiver off too (analog 700+out = 0, off pulse digital 800+out), as every other music-off
+            //path does. Skipped when the room has no receiver or is watching video.
+            _parent.musicSystemControl.ReceiverOnOffFromDistAudio(this.CurrentRoomNum, 0);//from audio off
 
             if (this.UserInterface.BooleanInput[1002].BoolValue == true)
             {
