@@ -29,7 +29,7 @@ namespace ACS_4Series_Template_V3.Music
                 ushort currentRmNum = 0;
 
                 //zone source is off
-                if (switcherInputNumber == 0) { _parent.musicEISC3.StringInput[(ushort)(switcherOutputNumber + 500)].StringValue = "Off"; }
+                if (switcherInputNumber == 0) { _parent.musicEISC1.StringInput[(ushort)(switcherOutputNumber + ControlSystem.ZoneSourceNameJoinBase)].StringValue = "Off"; }
                 //GET THE CURRENT SOURCE
                 else
                 {
@@ -50,7 +50,7 @@ namespace ACS_4Series_Template_V3.Music
                 //send the source name to the audio zone module
                 if (currentMusicSource > 0)
                 {
-                    _parent.musicEISC3.StringInput[(ushort)(switcherOutputNumber + 500)].StringValue = _parent.manager.MusicSourceZ[currentMusicSource].Name;
+                    _parent.musicEISC1.StringInput[(ushort)(switcherOutputNumber + ControlSystem.ZoneSourceNameJoinBase)].StringValue = _parent.manager.MusicSourceZ[currentMusicSource].Name;
                 }
 
 
@@ -153,7 +153,7 @@ namespace ACS_4Series_Template_V3.Music
                 }
                 if (currentMusicSource > 0)
                 {
-                    _parent.musicEISC3.StringInput[(ushort)(switcherOutputNumber + 500)].StringValue = _parent.manager.MusicSourceZ[currentMusicSource].Name;//update the current source to the zone module which also updates the sharing page
+                    _parent.musicEISC1.StringInput[(ushort)(switcherOutputNumber + ControlSystem.ZoneSourceNameJoinBase)].StringValue = _parent.manager.MusicSourceZ[currentMusicSource].Name;//update the current source to the zone module which also updates the sharing page
                     _parent.musicSystemControl.updateMusicSourceInUse(currentMusicSource, _parent.manager.MusicSourceZ[currentMusicSource].SwitcherInputNumber, switcherOutputNumber);
                 }
                 CrestronConsole.PrintLine("END NAXZoneMulticastChanged {0}:{1}", DateTime.Now.Second, DateTime.Now.Millisecond);

@@ -39,8 +39,10 @@ namespace ACS_4Series_Template_V3
     {
         #region Fields
 
-        public ThreeSeriesTcpIpEthernetIntersystemCommunications roomSelectEISC, subsystemEISC, musicEISC1, musicEISC2, musicEISC3, videoEISC1, videoEISC2, videoEISC3, imageEISC;
-        public ThreeSeriesTcpIpEthernetIntersystemCommunications VOLUMEEISC, HVACEISC, lightingEISC, subsystemControlEISC, subsystemControlEISC2, securityEISC;
+        // 0x8D (musicEISC3), 0x8F (videoEISC2), 0x91 (imageEISC) and 0x9C (VOLUMEEISC) were deleted
+        // 2026-11-03; their live signals moved to 0x8B and 0x8E (join map in ControlSystem.Video.cs).
+        public ThreeSeriesTcpIpEthernetIntersystemCommunications roomSelectEISC, subsystemEISC, musicEISC1, musicEISC2, videoEISC1, videoEISC3;
+        public ThreeSeriesTcpIpEthernetIntersystemCommunications HVACEISC, lightingEISC, subsystemControlEISC, subsystemControlEISC2, securityEISC;
         // Camera popup: an external program says "show camera X on the panels now".
         // Far end is the VizioTVControl program (App03), which watches UniFi Protect for
         // doorbell rings / person detection. This program stays UniFi-agnostic — it only
@@ -131,15 +133,11 @@ namespace ACS_4Series_Template_V3
                 subsystemEISC = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x8A, "127.0.0.2", this);
                 musicEISC1 = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x8B, "127.0.0.2", this);
                 musicEISC2 = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x8C, "127.0.0.2", this);
-                musicEISC3 = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x8D, "127.0.0.2", this);
                 videoEISC1 = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x8E, "127.0.0.2", this);
-                videoEISC2 = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x8F, "127.0.0.2", this);
                 videoEISC3 = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x90, "127.0.0.2", this);
-                imageEISC = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x91, "127.0.0.2", this);
-                VOLUMEEISC = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x9C, "127.0.0.2", this);
                 subsystemControlEISC = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x9D, "127.0.0.2", this);
                 subsystemControlEISC2 = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0x9E, "127.0.0.2", this);
-                // 0xC0 is clear of everything: this program uses 0x89-0x91, 0x9A-0x9E and
+                // 0xC0 is clear of everything: this program uses 0x89-0x8C, 0x8E, 0x90, 0x9A-0x9B, 0x9D-0x9E and
                 // 0xB2-0xB4, and the VizioTVControl program's own EISC is 0xAF.
                 cameraPopupEISC = new ThreeSeriesTcpIpEthernetIntersystemCommunications(0xC0, "127.0.0.2", this);
                 sonosRelay = new Sonos.SonosRelay(this);
@@ -164,29 +162,35 @@ namespace ACS_4Series_Template_V3
                 subsystemEISC.SigChange += new SigEventHandler(SubsystemSigChangeHandler);
                 musicEISC1.SigChange += new SigEventHandler(musicSigChange.Music1SigChangeHandler);
                 musicEISC2.SigChange += new SigEventHandler(musicSigChange.Music2SigChangeHandler);
-                musicEISC3.SigChange += new SigEventHandler(musicSigChange.Music3SigChangeHandler);
                 videoEISC1.SigChange += new SigEventHandler(videoSigChange.Video1SigChangeHandler);
-                videoEISC2.SigChange += new SigEventHandler(videoSigChange.Video2SigChangeHandler);
                 videoEISC3.SigChange += new SigEventHandler(videoSigChange.Video3SigChangeHandler);
-                imageEISC.SigChange += new SigEventHandler(ImageSigChangeHandler);
                 cameraPopupEISC.SigChange += new SigEventHandler(CameraPopupSigChangeHandler);
 
-                // Digitals 1-100 / 101-200 are the per-panel "current subsystem is video / audio"
-                // flags SIMPL binds each panel's volume with. They are mutually exclusive, so BOTH
-                // low is an impossible state - yet that is exactly what the whole bank reads after
-                // this EISC drops and reconnects, or after the SIMPL side restarts: the far end
+                // Digitals 1001-1100 / 1101-1200 are the per-panel "current subsystem is video /
+                // audio" flags SIMPL binds each panel's volume with. They are mutually exclusive, so
+                // BOTH low is an impossible state - yet that is exactly what the whole bank reads
+                // after this EISC drops and reconnects, or after the SIMPL side restarts: the far end
                 // resets to defaults and nothing re-drives it, leaving every panel unbound until
                 // someone navigates it by hand. Re-drive the whole bank on every online transition.
-                imageEISC.OnlineStatusChange += (dev, onlineArgs) =>
+                videoEISC1.OnlineStatusChange += (dev, onlineArgs) =>
                 {
                     if (!onlineArgs.DeviceOnLine) return;
                     try
                     {
                         RefreshAllVolumeSubsystemFlags();
-                        CrestronConsole.PrintLine("imageEISC (0x91) ONLINE - re-drove volume subsystem flags for {0} panels",
+                        CrestronConsole.PrintLine("videoEISC1 (0x8E) ONLINE - re-drove volume subsystem flags for {0} panels",
                             manager != null ? manager.touchpanelZ.Count : 0);
                     }
-                    catch (Exception ex) { CrestronConsole.PrintLine("imageEISC online refresh error: {0}", ex.Message); }
+                    catch (Exception ex) { CrestronConsole.PrintLine("videoEISC1 online refresh error: {0}", ex.Message); }
+                };
+
+                // The zone and NAX source names used to go out only when SIMPL asked for them
+                // (0x8D digital 1). Send them whenever the link comes up instead, so a restarted
+                // SIMPL program gets them without asking; they are also sent at the end of init.
+                musicEISC1.OnlineStatusChange += (dev, onlineArgs) =>
+                {
+                    if (!onlineArgs.DeviceOnLine || manager == null || musicSystemControl == null) return;
+                    musicSystemControl.RequestMusicSources();
                 };
 
                 // Both ends of the 0xC0 link report their view of it. App03 reporting the link
@@ -211,25 +215,16 @@ namespace ACS_4Series_Template_V3
                     ErrorLog.Error("musicEISC1 failed registration. Cause: {0}", musicEISC1.RegistrationFailureReason);
                 if (musicEISC2.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
                     ErrorLog.Error("musicEISC2 failed registration. Cause: {0}", musicEISC2.RegistrationFailureReason);
-                if (musicEISC3.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
-                    ErrorLog.Error("musicEISC3 failed registration. Cause: {0}", musicEISC3.RegistrationFailureReason);
                 if (videoEISC1.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
                     ErrorLog.Error("videoEISC1 failed registration. Cause: {0}", videoEISC1.RegistrationFailureReason);
-                if (videoEISC2.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
-                    ErrorLog.Error("videoEISC2 failed registration. Cause: {0}", videoEISC2.RegistrationFailureReason);
                 if (videoEISC3.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
                     ErrorLog.Error("videoEISC3 failed registration. Cause: {0}", videoEISC3.RegistrationFailureReason);
-                if (imageEISC.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
-                    ErrorLog.Error("imageEISC failed registration. Cause: {0}", imageEISC.RegistrationFailureReason);
                 if (cameraPopupEISC.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
                     ErrorLog.Error("cameraPopupEISC failed registration. Cause: {0}", cameraPopupEISC.RegistrationFailureReason);
-                if (VOLUMEEISC.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
-                    ErrorLog.Error("VOLUMEEISC failed registration. Cause: {0}", VOLUMEEISC.RegistrationFailureReason);
                 if (subsystemControlEISC.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
                     ErrorLog.Error("subsystemControlEISC failed registration. Cause: {0}", subsystemControlEISC.RegistrationFailureReason);
                 if (subsystemControlEISC2.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
                     ErrorLog.Error("subsystemControlEISC2 failed registration. Cause: {0}", subsystemControlEISC2.RegistrationFailureReason);
-                VOLUMEEISC.SigChange += this.musicSigChange.Volume_Sigchange;
                 subsystemControlEISC.SigChange += this.subysystemControl_SigChange;
                 subsystemControlEISC2.SigChange += this.subysystemControl_SigChange;
             }
@@ -1284,7 +1279,7 @@ namespace ACS_4Series_Template_V3
                 }
             }
 
-            //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[(ushort)(TPNumber + 100)].BoolValue = false;//current subsystem is NOT audio
+            //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + TPNumber)].BoolValue = false;//current subsystem is NOT audio
             manager.touchpanelZ[TPNumber].CurrentSubsystemIsAudio = false;
 
             ResendHtmlPanelState(TPNumber);
@@ -1479,8 +1474,8 @@ namespace ACS_4Series_Template_V3
                         videoEISC3.UShortInput[(ushort)(i + 700)].UShortValue = manager.VideoDisplayZ[i].TvOutToAudioInputNumber;
                         videoEISC3.UShortInput[(ushort)(i + 800)].UShortValue = manager.VideoConfigScenarioZ[vidConfigNum].OffSubScenarioNum;
                         videoEISC3.UShortInput[(ushort)(i + 1100)].UShortValue = manager.VideoConfigScenarioZ[vidConfigNum].MusicThroughReceiver; //TODO this should probably be deleted because audioSrcScenarios has receiverInputs
-                        //ROOM NAMES FOR VIDEO
-                        videoEISC2.StringInput[(ushort)(i + 100)].StringValue = manager.VideoDisplayZ[i].DisplayName;
+                        //ROOM NAMES FOR VIDEO - indexed by display number, like the rest of this block
+                        videoEISC1.StringInput[(ushort)(i + DisplayNameJoinBase)].StringValue = manager.VideoDisplayZ[i].DisplayName;
 
                         //LIFT
                         ushort liftScenarioNum = manager.VideoDisplayZ[i].LiftScenario;
@@ -1929,7 +1924,7 @@ namespace ACS_4Series_Template_V3
                 // this program must carry the real NAX routing and TV/receiver inputs, not a
                 // restarted program's zeros (0 on both makes the SIMPL room module switch the TV off).
                 if (avState != null) { avState.RestoreEiscRouting(); }
-                // Same for each panel's video/audio flags (0x91) and source equip ID (0x8E), and
+                // Same for each panel's video/audio flags and source equip ID (both 0x8E), and
                 // each room's volume owner, which the panel startup below reads.
                 if (avState != null) { avState.RestorePanels(); }
                 CrestronConsole.PrintLine("EISC setup complete");
@@ -2030,6 +2025,8 @@ namespace ACS_4Series_Template_V3
                 });
 
                 InitStep("PushMusicSourceCatalog", () => PushMusicSourceCatalog());
+                // Zone / NAX source names to SIMPL (musicEISC1 serials 200+, 500+). Also re-sent on link-up.
+                InitStep("RequestMusicSources", () => musicSystemControl.RequestMusicSources());
 
                 // MUST run even if a step above failed. This is the signal the rest of the system
                 // waits on; skipping it is what turned one bad config key into a dead system.
@@ -2176,13 +2173,6 @@ namespace ACS_4Series_Template_V3
                 for (ushort x = 0; x < quickActionXML.NumberOfPresets; x++)
                 {
                     CrestronConsole.PrintLine("no whammy = {0} {1}", this.quickActionXML.PresetName[x], this.quickActionXML.Sources[x, 2]);
-                    for (ushort i = 0; i < quickActionXML.NumberOfAvailableSubsystems; i++)
-                    {
-                        ushort subsysnumber = quickActionXML.AvailableSubsystems[i];
-                        imageEISC.StringInput[(ushort)(3131 + i)].StringValue = manager.SubsystemZ[subsysnumber].DisplayName;
-                        imageEISC.StringInput[(ushort)(3141 + i)].StringValue = manager.SubsystemZ[subsysnumber].IconSerial;
-                    }
-
                 }
             }
             catch (Exception e) {

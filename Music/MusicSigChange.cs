@@ -82,6 +82,11 @@ namespace ACS_4Series_Template_V3.Music
                     //zone (VideoAudioID > 0) never matched at all.
                     _parent.videoSystemControl.PushDistAudioVideoMute(zoneNumber, args.Sig.BoolValue);
                 }
+                else if (args.Sig.Number > ControlSystem.MediaRefreshJoinBase
+                         && args.Sig.Number <= ControlSystem.MediaUseMessageJoinBase + 100)
+                {
+                    MediaPlayerSigChange(args);
+                }
                 else if (args.Sig.BoolValue == true)
                 {
                     if (args.Sig.Number <= 100)
@@ -100,22 +105,12 @@ namespace ACS_4Series_Template_V3.Music
             }
             if (args.Event == eSigEvent.UShortChange)
             {
-                if (args.Sig.Number <= 100)//select a music source
+                // Zone volume feedback, indexed by audioID. Moved here from VOLUMEEISC (0x9C)
+                // 2026-11-03. This join used to be "SIMPL selected a music source for TP n" -
+                // a SIMPL-panel leftover, removed now that every panel is defined in the template.
+                if (args.Sig.Number <= 100)
                 {
-                    ushort TPNumber = (ushort)args.Sig.Number;
-                    ushort asrc = _parent.TranslateButtonNumberToASrc((ushort)args.Sig.Number, args.Sig.UShortValue);//get the music source from the button number press
-                    if (_parent.manager.touchpanelZ[TPNumber].RefuseMusicForProjector(asrc)) return;
-                    ushort currentRoomNum = _parent.manager.touchpanelZ[TPNumber].CurrentRoomNum;
-                    ushort switcherOutputNum = _parent.manager.RoomZ[currentRoomNum].AudioID;
-
-                    _parent.musicSystemControl.SwitcherSelectMusicSource(switcherOutputNum, asrc, "SIMPL musicEISC1 a" + args.Sig.Number + "=" + args.Sig.UShortValue + " for " + _parent.PanelLabel(TPNumber));//from sigchangehandler
-                    _parent.musicSystemControl.PanelSelectMusicSource(TPNumber, asrc);//from sigchangehandler
-                    if (asrc == 0)
-                    {
-                        _parent.manager.touchpanelZ[TPNumber].subsystemPageFlips(0);//clear the music subpage. show the subsystem list
-                        _parent.musicEISC1.UShortInput[(ushort)(TPNumber + 200)].UShortValue = 0;//clear the music source subpage
-                        _parent.musicEISC3.UShortInput[(ushort)(switcherOutputNum + 100)].UShortValue = 0;//set the volume to 0
-                    }
+                    ZoneVolumeChanged(args);
                 }
                 else if (args.Sig.Number <= 200)
                 {
@@ -146,6 +141,21 @@ namespace ACS_4Series_Template_V3.Music
                 }
 
             }
+            if (args.Event == eSigEvent.StringChange)
+            {
+                if (args.Sig.Number <= ControlSystem.MediaMessageJoinBase + 100)
+                {
+                    MediaPlayerSigChange(args);
+                }
+                // Zone multicast address feedback. Moved here from musicEISC3 (0x8D) 2026-11-03.
+                else if (args.Sig.Number > ControlSystem.ZoneMulticastJoinBase
+                         && args.Sig.Number <= ControlSystem.ZoneMulticastJoinBase + 100)
+                {
+                    ushort switcherOutNum = (ushort)(args.Sig.Number - ControlSystem.ZoneMulticastJoinBase);
+                    _parent.musicSystemControl.multis[switcherOutNum] = args.Sig.StringValue;
+                    _parent.nax.NAXZoneMulticastChanged(switcherOutNum, args.Sig.StringValue);
+                }
+            }
         }
         public void Music2SigChangeHandler(GenericBase currentDevice, SigEventArgs args)
         {
@@ -166,214 +176,146 @@ namespace ACS_4Series_Template_V3.Music
                 }
             }
         }
-        public void Music3SigChangeHandler(BasicTriList currentDevice, SigEventArgs args)
+        /// <summary>
+        /// Media player signals from SIMPL for NATIVE panels; HTML panels subscribe to the same
+        /// joins in TouchpanelUI.SubscribeToMediaPlayer. musicEISC1 (0x8B), moved here from
+        /// VOLUMEEISC (0x9C) 2026-11-03:
+        ///   digital 300+TP refresh, 400+TP offline, 500+TP use message
+        ///   serial  0+TP CRPC, 100+TP message
+        /// </summary>
+        private void MediaPlayerSigChange(SigEventArgs args)
         {
-            if (args.Sig.Type == eSigType.UShort)
+            // 1-based within each 100-join block, so TP-100 is join 400 rather than "TP-0" of the next block.
+            ushort TPNumber = (ushort)((args.Sig.Number - 1) % 100 + 1);
+            if (!_parent.manager.touchpanelZ.ContainsKey(TPNumber) || _parent.manager.touchpanelZ[TPNumber].HTML_UI)
+                return;
+            var mediaPlayer = _parent.manager.touchpanelZ[TPNumber].UserInterface.SmartObjects[1];
+            if (args.Sig.Type == eSigType.Bool)
             {
-
-                ushort switcherOutNum = (ushort)(args.Sig.Number - 100);
-                _parent.volumes[switcherOutNum - 1] = args.Sig.UShortValue;//this stores the zones current volume
-                //CrestronConsole.PrintLine("!!!!volume changed {0} {1}", args.Sig.Number, args.Sig.UShortValue);
-                //store the volume in the room object
-                foreach (var room in _parent.manager.RoomZ)
-                {
-                    if (room.Value.AudioID == switcherOutNum)
-                    {
-                        room.Value.MusicVolume = args.Sig.UShortValue;
-                    }
-                }
-                //update the volume on the touchpanel
-                foreach (var TP in _parent.manager.touchpanelZ)
-                {
-                    if (!_parent.manager.RoomZ.ContainsKey(TP.Value.CurrentRoomNum))
-                        continue;
-
-                    if (_parent.manager.RoomZ[TP.Value.CurrentRoomNum].AudioID == switcherOutNum)
-                    {
-                        //CrestronConsole.PrintLine("!!!!updating volume on TP{0} {1}", TP.Value.Number, args.Sig.UShortValue);
-                        TP.Value.UserInterface.UShortInput[2].UShortValue = args.Sig.UShortValue;
-                    }
-                }
+                if (args.Sig.Number <= ControlSystem.MediaOfflineJoinBase)
+                    mediaPlayer.BooleanInput[1].BoolValue = args.Sig.BoolValue; // MEDIA REFRESH
+                else if (args.Sig.Number <= ControlSystem.MediaUseMessageJoinBase)
+                    mediaPlayer.BooleanInput[2].BoolValue = args.Sig.BoolValue; // OFFLINE
+                else
+                    mediaPlayer.BooleanInput[3].BoolValue = args.Sig.BoolValue; // USE MESSAGE
             }
-            else if (args.Event == eSigEvent.BoolChange && args.Sig.BoolValue == true)
+            else if (args.Sig.Type == eSigType.String)
             {
-                if (args.Sig.Number == 1)
-                {
-                    _parent.musicSystemControl.RequestMusicSources();
-                }
-                else if (args.Sig.Number == 2)
-                {
-
-                }
-                else if (args.Sig.Number == 3)
-                {
-
-                }
-            }
-            else if (args.Event == eSigEvent.StringChange)
-            {
-                if (args.Sig.Number == 1)
-                {
-                    _parent.quickActionXML.newQuickActionPresetName = args.Sig.StringValue;
-                    //CrestronConsole.PrintLine("-{0}", _parent.quickActionXML.newQuickActionPresetName);
-                }
-                else if (args.Sig.Number > 300)
-                {
-                    ushort switcherOutNum = (ushort)(args.Sig.Number - 300);
-                    _parent.musicSystemControl.multis[switcherOutNum] = args.Sig.StringValue;
-                    _parent.nax.NAXZoneMulticastChanged(switcherOutNum, args.Sig.StringValue);
-                }
+                if (args.Sig.Number <= ControlSystem.MediaMessageJoinBase)
+                    mediaPlayer.StringInput[1].StringValue = args.Sig.StringValue; // CRPC
+                else
+                    mediaPlayer.StringInput[3].StringValue = args.Sig.StringValue; // MESSAGE
             }
         }
-        public void Volume_Sigchange(BasicTriList currentDevice, SigEventArgs args)
+
+        /// <summary>Zone volume feedback from SIMPL: musicEISC1 (0x8B) analog 0+audioID.</summary>
+        private void ZoneVolumeChanged(SigEventArgs args)
         {
-            //get the signal from the EISC and route to the touchpanels media player object.
-            if (!args.Sig.IsInput && args.Sig.Type == eSigType.Bool)
+            ushort audioID = (ushort)args.Sig.Number;
+            ushort roomNumber = 0;
+            //find the room that corresponds to the audioID
+            foreach (var room in _parent.manager.RoomZ)
             {
-                ushort TPNumber = (ushort)(args.Sig.Number % 100);
-                if (!_parent.manager.touchpanelZ.ContainsKey(TPNumber) || _parent.manager.touchpanelZ[TPNumber].HTML_UI)
-                    return;
-                if (args.Sig.Number < 100)
+                if (room.Value.AudioID == audioID)
                 {
-                    // MEDIA REFRESH
-                    _parent.manager.touchpanelZ[TPNumber].UserInterface.SmartObjects[1].BooleanInput[1].BoolValue = args.Sig.BoolValue;
-                }
-                else if (args.Sig.Number >= 100 && args.Sig.Number < 200)
-                {
-                    // OFFLINE
-                    _parent.manager.touchpanelZ[TPNumber].UserInterface.SmartObjects[1].BooleanInput[2].BoolValue = args.Sig.BoolValue;
-                }
-                else if (args.Sig.Number >= 200 && args.Sig.Number < 300)
-                {
-                    // USE MESSAGE
-                    _parent.manager.touchpanelZ[TPNumber].UserInterface.SmartObjects[1].BooleanInput[3].BoolValue = args.Sig.BoolValue;
+                    roomNumber = room.Value.Number;
+                    room.Value.MusicVolume = args.Sig.UShortValue;
                 }
             }
-            else if (!args.Sig.IsInput && args.Sig.Type == eSigType.String)
-            {   
-                ushort TPNumber = (ushort)(args.Sig.Number % 100);
-                if (!_parent.manager.touchpanelZ.ContainsKey(TPNumber) || _parent.manager.touchpanelZ[TPNumber].HTML_UI)
-                    return;
-                if (args.Sig.Number < 100)
-                {
-                    // CRPC
-                    _parent.manager.touchpanelZ[TPNumber].UserInterface.SmartObjects[1].StringInput[1].StringValue = args.Sig.StringValue;
-                }
-                else if (args.Sig.Number >= 100 && args.Sig.Number < 200)
-                {
-                    // MESSAGE
-                    _parent.manager.touchpanelZ[TPNumber].UserInterface.SmartObjects[1].StringInput[3].StringValue = args.Sig.StringValue;
-                }
-
-            }
-            else if (!args.Sig.IsInput && args.Sig.Type == eSigType.UShort)
+            if (roomNumber > 0)
             {
-                ushort audioID = (ushort)args.Sig.Number;
-                ushort roomNumber = 0;
-                //find the room that corresponds to the audioID
-                foreach (var room in _parent.manager.RoomZ)
-                {
-                    if (room.Value.AudioID == audioID)
-                    {
-                        roomNumber = room.Value.Number;
-                        room.Value.MusicVolume = args.Sig.UShortValue;
-                    }
-                }
-                if (roomNumber > 0)
-                {
-                    var room = _parent.manager.RoomZ[roomNumber];
+                var room = _parent.manager.RoomZ[roomNumber];
 
-                    // Update HomePageMusic UI directly for responsiveness
-                    for (int slotIndex = 0; slotIndex < _parent.musicSystemControl.ActiveMusicRoomsList.Count; slotIndex++)
+                // Update HomePageMusic UI directly for responsiveness
+                for (int slotIndex = 0; slotIndex < _parent.musicSystemControl.ActiveMusicRoomsList.Count; slotIndex++)
+                {
+                    if (_parent.musicSystemControl.ActiveMusicRoomsList[slotIndex] == roomNumber)
                     {
-                        if (_parent.musicSystemControl.ActiveMusicRoomsList[slotIndex] == roomNumber)
+                        foreach (var panel in _parent.manager.touchpanelZ)
                         {
-                            foreach (var panel in _parent.manager.touchpanelZ)
+                            if (panel.Value.HTML_UI && slotIndex < panel.Value._HTMLContract.HomeMusicZone.Length)
                             {
-                                if (panel.Value.HTML_UI && slotIndex < panel.Value._HTMLContract.HomeMusicZone.Length)
-                                {
-                                    int capturedSlot = slotIndex;
-                                    panel.Value._HTMLContract.HomeMusicZone[capturedSlot].Volume(
-                                        (sig, wh) => sig.UShortValue = args.Sig.UShortValue);
-                                }
+                                int capturedSlot = slotIndex;
+                                panel.Value._HTMLContract.HomeMusicZone[capturedSlot].Volume(
+                                    (sig, wh) => sig.UShortValue = args.Sig.UShortValue);
                             }
-                            break;
                         }
-                    }
-
-                    if (args.Sig.IsRamping)
-                    {
-                        room.MusicVolRamping = true;
-                        ushort targetVolume = args.Sig.UShortValue;
-
-                        // Stop and dispose previous timer if it exists
-                        room.RampTimer?.Stop();
-                        room.RampTimer?.Dispose();
-
-                        // Start a new ramping timer
-                        room.RampTimer = new CTimer(o =>
-                        {
-                            if (!room.MusicVolRamping)
-                            {
-                                room.RampTimer?.Stop();
-                                room.RampTimer = null;
-                                return;
-                            }
-
-                            ushort latestVolume = args.Sig.UShortValue;
-                            room.MusicVolume = latestVolume;
-
-                            foreach (var tp in _parent.manager.touchpanelZ)
-                            {
-                                if (!_parent.manager.RoomZ.ContainsKey(tp.Value.CurrentRoomNum)) continue;
-                                if (_parent.manager.RoomZ[tp.Value.CurrentRoomNum].AudioID == audioID)
-                                {
-                                    tp.Value.UserInterface.UShortInput[2].UShortValue = latestVolume;
-                                }
-                            }
-
-                            //keep the video gauge stepping with the music gauge while ramping
-                            _parent.videoSystemControl.PushDistAudioVideoVolume(audioID, latestVolume);
-                        }, null, 0, 50); // Adjust step interval for smoothness
-                    }
-
-                    else
-                    {
-                        room.MusicVolRamping = false;
-                        //Stop the ramp on every panel showing this zone, not just TP-1. This used
-                        //to be a hard-coded touchpanelZ[1]: panels 2+ never got StopRamp, so their
-                        //analog kept coasting toward the last target after SIMPL had stopped, and
-                        //it threw outright on any system without a TP-1.
-                        foreach (var TP in _parent.manager.touchpanelZ)
-                        {
-                            if (TP.Value == null || TP.Value.UserInterface == null) continue;
-                            if (!_parent.manager.RoomZ.ContainsKey(TP.Value.CurrentRoomNum)) continue;
-                            if (_parent.manager.RoomZ[TP.Value.CurrentRoomNum].AudioID != audioID) continue;
-                            TP.Value.UserInterface.UShortInput[2].StopRamp();
-                        }
-                        room.RampTimer?.Stop();
-                        room.RampTimer = null;
-                        room.MusicVolume = args.Sig.UShortValue;
+                        break;
                     }
                 }
-                //update the volume on the touchpanel
-                foreach (var TP in _parent.manager.touchpanelZ)
+
+                if (args.Sig.IsRamping)
                 {
-                    if (!_parent.manager.RoomZ.ContainsKey(TP.Value.CurrentRoomNum))
-                        continue;
+                    room.MusicVolRamping = true;
+                    ushort targetVolume = args.Sig.UShortValue;
 
-                    if (_parent.manager.RoomZ[TP.Value.CurrentRoomNum].AudioID == audioID)
+                    // Stop and dispose previous timer if it exists
+                    room.RampTimer?.Stop();
+                    room.RampTimer?.Dispose();
+
+                    // Start a new ramping timer
+                    room.RampTimer = new CTimer(o =>
                     {
-                        TP.Value.UserInterface.UShortInput[2].UShortValue = args.Sig.UShortValue;
-                    }
+                        if (!room.MusicVolRamping)
+                        {
+                            room.RampTimer?.Stop();
+                            room.RampTimer = null;
+                            return;
+                        }
+
+                        ushort latestVolume = args.Sig.UShortValue;
+                        room.MusicVolume = latestVolume;
+
+                        foreach (var tp in _parent.manager.touchpanelZ)
+                        {
+                            if (!_parent.manager.RoomZ.ContainsKey(tp.Value.CurrentRoomNum)) continue;
+                            if (_parent.manager.RoomZ[tp.Value.CurrentRoomNum].AudioID == audioID)
+                            {
+                                tp.Value.UserInterface.UShortInput[2].UShortValue = latestVolume;
+                            }
+                        }
+
+                        //keep the video gauge stepping with the music gauge while ramping
+                        _parent.videoSystemControl.PushDistAudioVideoVolume(audioID, latestVolume);
+                    }, null, 0, 50); // Adjust step interval for smoothness
                 }
 
-                //Rooms whose VIDEO audio runs through the distributed audio system get their video
-                //volume level from this same EISC. Feed the video gauge (analog 1) as well — the
-                //loop above only drives analog 2 (music) and only matches room.AudioID, so a
-                //dedicated TV zone (VideoAudioID > 0) never matched at all.
-                _parent.videoSystemControl.PushDistAudioVideoVolume(audioID, args.Sig.UShortValue);
+                else
+                {
+                    room.MusicVolRamping = false;
+                    //Stop the ramp on every panel showing this zone, not just TP-1. This used
+                    //to be a hard-coded touchpanelZ[1]: panels 2+ never got StopRamp, so their
+                    //analog kept coasting toward the last target after SIMPL had stopped, and
+                    //it threw outright on any system without a TP-1.
+                    foreach (var TP in _parent.manager.touchpanelZ)
+                    {
+                        if (TP.Value == null || TP.Value.UserInterface == null) continue;
+                        if (!_parent.manager.RoomZ.ContainsKey(TP.Value.CurrentRoomNum)) continue;
+                        if (_parent.manager.RoomZ[TP.Value.CurrentRoomNum].AudioID != audioID) continue;
+                        TP.Value.UserInterface.UShortInput[2].StopRamp();
+                    }
+                    room.RampTimer?.Stop();
+                    room.RampTimer = null;
+                    room.MusicVolume = args.Sig.UShortValue;
+                }
             }
+            //update the volume on the touchpanel
+            foreach (var TP in _parent.manager.touchpanelZ)
+            {
+                if (!_parent.manager.RoomZ.ContainsKey(TP.Value.CurrentRoomNum))
+                    continue;
+
+                if (_parent.manager.RoomZ[TP.Value.CurrentRoomNum].AudioID == audioID)
+                {
+                    TP.Value.UserInterface.UShortInput[2].UShortValue = args.Sig.UShortValue;
+                }
+            }
+
+            //Rooms whose VIDEO audio runs through the distributed audio system get their video
+            //volume level from this same EISC. Feed the video gauge (analog 1) as well — the
+            //loop above only drives analog 2 (music) and only matches room.AudioID, so a
+            //dedicated TV zone (VideoAudioID > 0) never matched at all.
+            _parent.videoSystemControl.PushDistAudioVideoVolume(audioID, args.Sig.UShortValue);
         }
     }
 }

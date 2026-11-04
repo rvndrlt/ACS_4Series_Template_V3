@@ -69,7 +69,7 @@ namespace ACS_4Series_Template_V3.Music
                     //Must send this input # (not just the multicast) to actually turn the zone on.
                     ushort streamInput = _parent.is8ZoneBox(currentRoomNum) ? (ushort)17 : (ushort)13;
                     _parent.musicEISC1.UShortInput[(ushort)(switcherOutputNum + 500)].UShortValue = streamInput;
-                    _parent.musicEISC3.StringInput[(ushort)(switcherOutputNum + 300)].StringValue = _parent.manager.MusicSourceZ[ASRCtoSend].MultiCastAddress;
+                    _parent.musicEISC1.StringInput[(ushort)(switcherOutputNum + ControlSystem.ZoneMulticastJoinBase)].StringValue = _parent.manager.MusicSourceZ[ASRCtoSend].MultiCastAddress;
                     multis[switcherOutputNum] = _parent.manager.MusicSourceZ[ASRCtoSend].MultiCastAddress;
                     CrestronConsole.PrintLine("audio in {3} to out {0} srcNum {1} MULTI {2}", switcherOutputNum, ASRCtoSend, _parent.manager.MusicSourceZ[ASRCtoSend].MultiCastAddress, streamInput);
                 }
@@ -77,10 +77,10 @@ namespace ACS_4Series_Template_V3.Music
                 else
                 {
                     _parent.musicEISC1.UShortInput[(ushort)(switcherOutputNum + 500)].UShortValue = _parent.manager.MusicSourceZ[ASRCtoSend].SwitcherInputNumber;//switcher input # to output
-                    _parent.musicEISC3.StringInput[(ushort)(switcherOutputNum + 300)].StringValue = "0.0.0.0";//clear the multicast address, we're not using streaming
+                    _parent.musicEISC1.StringInput[(ushort)(switcherOutputNum + ControlSystem.ZoneMulticastJoinBase)].StringValue = "0.0.0.0";//clear the multicast address, we're not using streaming
                     CrestronConsole.PrintLine("audio in {1} to out {0} srcNum {2}", switcherOutputNum, _parent.manager.MusicSourceZ[ASRCtoSend].SwitcherInputNumber, ASRCtoSend);
                 }
-                _parent.musicEISC3.StringInput[(ushort)(switcherOutputNum + 500)].StringValue = _parent.manager.MusicSourceZ[ASRCtoSend].Name;//update the current source to the zone module which also updates the sharing page
+                _parent.musicEISC1.StringInput[(ushort)(switcherOutputNum + ControlSystem.ZoneSourceNameJoinBase)].StringValue = _parent.manager.MusicSourceZ[ASRCtoSend].Name;//update the current source to the zone module which also updates the sharing page
                 if (_parent.manager.MusicSourceZ[ASRCtoSend].StreamingProviderNumber > 0 && _parent.manager.MusicSourceZ[ASRCtoSend].SwitcherInputNumber > 8)//this is a streaming source
                 {
                     //TODO- this doesn't take into account the NAX box number. its just switcher input number which is wrong
@@ -144,8 +144,8 @@ namespace ACS_4Series_Template_V3.Music
                 {
                     //musicEISC1.UShortInput[(ushort)(401 + i)].UShortValue = 0; //clear the asrc button fb
                     _parent.musicEISC1.UShortInput[(ushort)(101 + i)].UShortValue = 0; //clear the current arsc number to the Media Player.
-                    _parent.imageEISC.BooleanInput[(ushort)(101 + i)].BoolValue = false; //current subsystem is not audio for any panel.
-                    _parent.VOLUMEEISC.UShortInput[(ushort)(i + 1)].UShortValue = 0; //set volume to 0
+                    _parent.videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + 1 + i)].BoolValue = false; //current subsystem is not audio for any panel.
+                    _parent.musicEISC1.UShortInput[(ushort)(i + 1)].UShortValue = 0; //set volume to 0
                     _parent.quickActionControl.updateQuickActionMusicSource((ushort)(i + 1), "Off");
                 }
 
@@ -170,8 +170,12 @@ namespace ACS_4Series_Template_V3.Music
                     room.Value.UpdateMusicSrcStatus(0);//from audioflooroff);
                     room.Value.CurrentMusicSrc = 0;
                     room.Value.MusicStatusText = "";
-                    _parent.musicEISC3.StringInput[(ushort)(room.Value.AudioID + 500)].StringValue = "Off";
-                    _parent.musicEISC3.StringInput[(ushort)(room.Value.AudioID + 300)].StringValue = "0.0.0.0";
+                    // AudioID 0 = no zone, and base+0 is the last join of the block below (its zone 100).
+                    if (room.Value.AudioID > 0)
+                    {
+                        _parent.musicEISC1.StringInput[(ushort)(room.Value.AudioID + ControlSystem.ZoneSourceNameJoinBase)].StringValue = "Off";
+                        _parent.musicEISC1.StringInput[(ushort)(room.Value.AudioID + ControlSystem.ZoneMulticastJoinBase)].StringValue = "0.0.0.0";
+                    }
                     ushort config = room.Value.ConfigurationScenario;
                     // Keep the shared zone alive when the TV is using it. With an independent video zone
                     // (VideoAudioID > 0) AudioID is music-only, so turn it off normally - the TV zone is separate.
@@ -195,9 +199,9 @@ namespace ACS_4Series_Template_V3.Music
                     _parent.manager.RoomZ[rmNum].UpdateMusicSrcStatus(0);
                     _parent.manager.RoomZ[rmNum].CurrentMusicSrc = 0;
                     _parent.manager.RoomZ[rmNum].MusicStatusText = "";
-                    _parent.musicEISC3.StringInput[(ushort)(_parent.manager.RoomZ[rmNum].AudioID + 500)].StringValue = "Off";
+                    _parent.musicEISC1.StringInput[(ushort)(_parent.manager.RoomZ[rmNum].AudioID + ControlSystem.ZoneSourceNameJoinBase)].StringValue = "Off";
                     _parent.quickActionControl.updateQuickActionMusicSource(_parent.manager.RoomZ[rmNum].AudioID, "Off");
-                    _parent.musicEISC3.StringInput[(ushort)(_parent.manager.RoomZ[rmNum].AudioID + 300)].StringValue = "0.0.0.0";
+                    _parent.musicEISC1.StringInput[(ushort)(_parent.manager.RoomZ[rmNum].AudioID + ControlSystem.ZoneMulticastJoinBase)].StringValue = "0.0.0.0";
                     SwitcherAudioZoneOff(_parent.manager.RoomZ[rmNum].AudioID);
                     ReceiverOnOffFromDistAudio(rmNum, 0);//from audioflooroff
                 }
@@ -278,7 +282,7 @@ namespace ACS_4Series_Template_V3.Music
                             _parent.videoEISC1.UShortInput[(ushort)(videoSwitcherOutputNum + 500)].UShortValue = 0; //DM off
                             // Stream location deliberately left alone here too — clearing it drops this
                             // decoder out of the group and can black-screen others on the same source.
-                            //_parent.videoEISC2.StringInput[(ushort)(videoSwitcherOutputNum + 200)].StringValue = "0.0.0.0";//DM NVX multicast address off
+                            //_parent.videoEISC1.StringInput[(ushort)(videoSwitcherOutputNum + ControlSystem.NvxStreamAddressJoinBase)].StringValue = "0.0.0.0";//DM NVX multicast address off
                             CrestronConsole.PrintLine("Video off from DISTRIBUTED AUDIO");
                         }
                     }
@@ -361,14 +365,14 @@ namespace ACS_4Series_Template_V3.Music
                 {
                     ushort streamInput = _parent.is8ZoneBox(roomNum) ? (ushort)17 : (ushort)13; //8ZSA=17, 4ZSP=13
                     _parent.musicEISC1.UShortInput[(ushort)(audioSwitcherOutputNum + 500)].UShortValue = streamInput;
-                    _parent.musicEISC3.StringInput[(ushort)(audioSwitcherOutputNum + 300)].StringValue = _parent.manager.VideoSourceZ[vsrc].MultiCastAddress;
+                    _parent.musicEISC1.StringInput[(ushort)(audioSwitcherOutputNum + ControlSystem.ZoneMulticastJoinBase)].StringValue = _parent.manager.VideoSourceZ[vsrc].MultiCastAddress;
                     multis[audioSwitcherOutputNum] = _parent.manager.VideoSourceZ[vsrc].MultiCastAddress; //this is to prevent feedback from going to previous audio source.
                 }
                 else
                 {
                     _parent.musicEISC1.UShortInput[(ushort)(audioSwitcherOutputNum + 500)].UShortValue = 0;//to switcher
-                    _parent.musicEISC3.StringInput[(ushort)(audioSwitcherOutputNum + 300)].StringValue = "0.0.0.0"; //multicast off
-                    _parent.musicEISC3.StringInput[(ushort)(audioSwitcherOutputNum + 500)].StringValue = "Off";
+                    _parent.musicEISC1.StringInput[(ushort)(audioSwitcherOutputNum + ControlSystem.ZoneMulticastJoinBase)].StringValue = "0.0.0.0"; //multicast off
+                    _parent.musicEISC1.StringInput[(ushort)(audioSwitcherOutputNum + ControlSystem.ZoneSourceNameJoinBase)].StringValue = "Off";
                     _parent.quickActionControl.updateQuickActionMusicSource(audioSwitcherOutputNum, "Off");
                     CrestronConsole.PrintLine("{0} {1} audio off", roomNum, _parent.manager.RoomZ[roomNum].Name);
                 }
@@ -439,7 +443,7 @@ namespace ACS_4Series_Template_V3.Music
                 if (switcherOutputNum > 0 && zoneChecked > 0 && src > 0)
                 {
                     ushort volumeToSend = _parent.quickActionXML.Volumes[_parent.quickActionXML.quickActionToRecallOrSave - 1, switcherOutputNum - 1];//need to change musicPresetToRecall to lambda
-                    _parent.VOLUMEEISC.UShortInput[switcherOutputNum].UShortValue = volumeToSend;//send the volume
+                    _parent.musicEISC1.UShortInput[switcherOutputNum].UShortValue = volumeToSend;//send the volume
                 }
             }
         }
@@ -454,7 +458,7 @@ namespace ACS_4Series_Template_V3.Music
             {
                 inputNum = _parent.manager.MusicSourceZ[ASRCtoSend].SwitcherInputNumber;
                 //send the name of the source
-                _parent.musicEISC3.StringInput[(ushort)(switcherOutputNum + 500)].StringValue = _parent.manager.MusicSourceZ[ASRCtoSend].Name;
+                _parent.musicEISC1.StringInput[(ushort)(switcherOutputNum + ControlSystem.ZoneSourceNameJoinBase)].StringValue = _parent.manager.MusicSourceZ[ASRCtoSend].Name;
                 //update the SAVE_MUSIC_QUICK_ACTION source name
                 foreach (var tp in _parent.manager.touchpanelZ)
                 {
@@ -484,7 +488,7 @@ namespace ACS_4Series_Template_V3.Music
                 //send the multicast address
                 if (inputNum == 17)
                 {
-                    _parent.musicEISC3.StringInput[(ushort)(switcherOutputNum + 300)].StringValue = multicastAddress;
+                    _parent.musicEISC1.StringInput[(ushort)(switcherOutputNum + ControlSystem.ZoneMulticastJoinBase)].StringValue = multicastAddress;
                 }
                 //update the room status
                 _parent.manager.RoomZ[sharingRoomNumber].UpdateMusicSrcStatus(ASRCtoSend);
@@ -939,7 +943,6 @@ namespace ACS_4Series_Template_V3.Music
                         _parent.manager.touchpanelZ[TPNumber].UserInterface.BooleanInput[(ushort)(MusicSourceInUseJoinBase + i)].BoolValue = inUse;
                     }
                     //in use analog
-                    //musicEISC3.UShortInput[(ushort)(TPNumber)].UShortValue = (ushort)inUse;
                 }
             }
         }
@@ -1076,7 +1079,7 @@ namespace ACS_4Series_Template_V3.Music
                 //first clear out any garbage that may be in there
                 for (ushort i = 1; i < 50; i++)
                 {
-                    _parent.musicEISC3.StringInput[i].StringValue = i.ToString();
+                    _parent.musicEISC1.StringInput[(ushort)(ControlSystem.NaxSourceNameJoinBase + i)].StringValue = i.ToString();
                 }
                 for (ushort i = 1; i <= _parent.manager.MusicSourceZ.Count; i++)
                 {
@@ -1091,7 +1094,7 @@ namespace ACS_4Series_Template_V3.Music
                     }
                     if (eiscposition > 0)
                     {
-                        _parent.musicEISC3.StringInput[eiscposition].StringValue = _parent.manager.MusicSourceZ[i].Name;
+                        _parent.musicEISC1.StringInput[(ushort)(ControlSystem.NaxSourceNameJoinBase + eiscposition)].StringValue = _parent.manager.MusicSourceZ[i].Name;
                     }
 
                 }
@@ -1105,7 +1108,8 @@ namespace ACS_4Series_Template_V3.Music
                 for (ushort i = 1; i <= _parent.manager.RoomZ.Count; i++)
                 {
                     ushort outputNum = _parent.manager.RoomZ[i].AudioID; //audio ID is the swamp output number
-                    _parent.musicEISC3.StringInput[(ushort)(outputNum + 100)].StringValue = _parent.manager.RoomZ[i].Name;
+                    if (outputNum == 0) continue; // no zone - base+0 would land on media message TP-100
+                    _parent.musicEISC1.StringInput[(ushort)(outputNum + ControlSystem.ZoneNameJoinBase)].StringValue = _parent.manager.RoomZ[i].Name;
                 }
             }
             catch (Exception e)

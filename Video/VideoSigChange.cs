@@ -71,43 +71,21 @@ namespace ACS_4Series_Template_V3.Video
                         _parent.manager.touchpanelZ[TPNumber].UserInterface.UShortInput[1].UShortValue = args.Sig.UShortValue;
                     }
                 }
+                // Select a video source on a display. Moved here from videoEISC2 (0x8F) 2026-11-03.
+                else if (args.Sig.Number > ControlSystem.DisplaySourceJoinBase
+                         && args.Sig.Number <= ControlSystem.DisplaySourceJoinBase + 100)
+                {
+                    ushort displayNumber = (ushort)(args.Sig.Number - ControlSystem.DisplaySourceJoinBase);
+                    // From SIMPL directly to a display, no panel involved (see the note above).
+                    _parent.UsageNote(string.Format("VIDEO REQ  SIMPL videoEISC1 a{0} -> {1} | button {2}{3}",
+                        args.Sig.Number, _parent.DisplayLabel(displayNumber), args.Sig.UShortValue, args.Sig.UShortValue == 0 ? " (OFF)" : ""));
+                    _parent.videoSystemControl.SelectDisplayVideoSource(displayNumber, args.Sig.UShortValue);//display number / button number / this is used if the program needs to turn off a tv or send a source outside of a remote.
+                }
                 else if (args.Sig.Number > 500 && ControlSystem.initComplete)
                 {
                     CrestronConsole.PrintLine("dm output changed------------ {0} {1} {2}", args.Sig.Number, args.Sig.UShortValue, ControlSystem.initComplete);
                     _parent.DmOutputChanged((ushort)args.Sig.Number, args.Sig.UShortValue);
 
-                }
-            }
-        }
-        public void Video2SigChangeHandler(GenericBase currentDevice, SigEventArgs args)
-        {
-            if (args.Event == eSigEvent.UShortChange)
-            {
-                if (args.Sig.Number <= 100)//not currently used
-                {
-
-                }
-                else if (args.Sig.Number <= 200)//a video display is being selected
-                {
-                    ushort TPNumber = (ushort)(args.Sig.Number - 100);
-                    ushort ButtonNumber = (ushort)(args.Sig.UShortValue);
-                    _parent.videoSystemControl.SelectDisplay(TPNumber, ButtonNumber);
-                }
-                else if (args.Sig.Number <= 300)//not currently used
-                {
-
-                }
-                else if (args.Sig.Number <= 400)//not currently used
-                {
-
-                }
-                else if (args.Sig.Number <= 500)
-                {
-                    ushort displayNumber = (ushort)(args.Sig.Number - 400);
-                    // From SIMPL directly to a display, no panel involved (see the EISC1 note above).
-                    _parent.UsageNote(string.Format("VIDEO REQ  SIMPL videoEISC2 a{0} -> {1} | button {2}{3}",
-                        args.Sig.Number, _parent.DisplayLabel(displayNumber), args.Sig.UShortValue, args.Sig.UShortValue == 0 ? " (OFF)" : ""));
-                    _parent.videoSystemControl.SelectDisplayVideoSource(displayNumber, args.Sig.UShortValue);//display number / button number / this is used if the program needs to turn off a tv or send a source outside of a remote.
                 }
             }
         }

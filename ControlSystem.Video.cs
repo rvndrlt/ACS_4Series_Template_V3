@@ -138,12 +138,58 @@ namespace ACS_4Series_Template_V3
         //   analog  100+TP   <-  volume level         (SIMPL -> template)
         //
         // The template picks video vs music: RouteVolume sends here when the room's last selected
-        // subsystem is video, and to musicEISC1 (0x8B) when it is audio. SIMPL does not need the
-        // imageEISC video/audio flag to route volume any more.
+        // subsystem is video, and to musicEISC1 (0x8B) when it is audio. SIMPL should not need the
+        // current-subsystem video/audio flags (below) to route volume any more - but 30 BPT's
+        // TP-INTERFACE-V1 was still seen gating video volume on them (2026-11-02).
         public const ushort VideoVolumeUpJoinBase = 200;
         public const ushort VideoVolumeDownJoinBase = 300;
         public const ushort VideoMuteJoinBase = 400;
         public const ushort VideoVolumeLevelJoinBase = 100;
+
+        // ─── Per-display source and per-panel subsystem (videoEISC1, IPID 0x8E) ────────────
+        //
+        // Moved here from videoEISC2 (0x8F) and imageEISC (0x91), both deleted 2026-11-03.
+        //
+        //   analog  400+display  ->  source number the display is viewing (template -> SIMPL)
+        //   analog  400+display  <-  select a video source on a display  (SIMPL -> template)
+        //   serial  0+display    ->  display name
+        //   serial  200+out      ->  NVX stream address for video switcher output
+        //   digital 1000+TP      ->  current subsystem is video
+        //   digital 1100+TP      ->  current subsystem is audio
+        public const ushort DisplaySourceJoinBase = 400;
+        public const ushort DisplayNameJoinBase = 0;
+        public const ushort NvxStreamAddressJoinBase = 200;
+        public const ushort CurrentSubsystemIsVideoJoinBase = 1000;
+        public const ushort CurrentSubsystemIsAudioJoinBase = 1100;
+
+        // ─── Volume, media player and zone strings (musicEISC1, IPID 0x8B) ─────────────────
+        //
+        // Moved here from VOLUMEEISC (0x9C) and musicEISC3 (0x8D), both deleted 2026-11-03.
+        //
+        //   analog  0+audioID     <-> zone volume / volume feedback
+        //   digital 300+TP        <-  media player refresh
+        //   digital 400+TP        <-  media player offline
+        //   digital 500+TP        <-  media player use message
+        //   serial  0+TP          <-> media player CRPC / CRPC feedback
+        //   serial  100+TP        <-> media player message / message feedback
+        //   serial  1000+TP       <-  media player name
+        //   serial  200+audioID   ->  zone name
+        //   serial  300+audioID   <-> zone multicast address / feedback
+        //   serial  400+audioID   ->  zone current source name
+        //   serial  500+n         ->  NAX source name, n = (NAX box - 1) * 16 + NAX input
+        //
+        // Digital 300+audioID also goes OUT (template -> SIMPL) from UserInterfaceControl; inputs
+        // and outputs are separate signals, so it does not collide with media refresh 300+TP.
+        public const ushort MediaRefreshJoinBase = 300;
+        public const ushort MediaOfflineJoinBase = 400;
+        public const ushort MediaUseMessageJoinBase = 500;
+        public const ushort MediaCrpcJoinBase = 0;
+        public const ushort MediaMessageJoinBase = 100;
+        public const ushort MediaPlayerNameJoinBase = 1000;
+        public const ushort ZoneNameJoinBase = 200;
+        public const ushort ZoneMulticastJoinBase = 300;
+        public const ushort ZoneSourceNameJoinBase = 400;
+        public const ushort NaxSourceNameJoinBase = 500;
 
         // ─── Display power pulses (videoEISC1, IPID 0x8E) ──────────────────────────────────
         //

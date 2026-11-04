@@ -201,7 +201,7 @@ namespace ACS_4Series_Template_V3.UserInterface
                         if (tp.RefuseMusicForProjector(asrcNumberToSend)) return;
                         _parentCS.musicSystemControl.PanelSelectMusicSource(TPNumber, asrcNumberToSend, "room page music source list");
 
-                        //actually route the audio for the current room (switcher input + multicast on musicEISC3 300+).
+                        //actually route the audio for the current room (switcher input + multicast on musicEISC1 300+).
                         //PanelSelectMusicSource above is UI-only; without this the source never routes and the
                         //multicast address (joins 301-400) is never sent. Mirrors the smart-graphic path.
                         ushort currentAudioID = _parentCS.manager.RoomZ[tp.CurrentRoomNum].AudioID;
@@ -316,7 +316,7 @@ namespace ACS_4Series_Template_V3.UserInterface
                     if (!_parentCS.manager.RoomZ.ContainsKey(roomNumber)) return;
                     ushort audioID2 = _parentCS.manager.RoomZ[roomNumber].AudioID;
                     if (audioID2 > 0)
-                        _parentCS.VOLUMEEISC.UShortInput[audioID2].UShortValue = args.SigArgs.Sig.UShortValue;
+                        _parentCS.musicEISC1.UShortInput[audioID2].UShortValue = args.SigArgs.Sig.UShortValue;
                 };
                 //MUTE
                 tp._HTMLContract.MusicRoomControl[i].muteMusicZone += (sender, args) => {

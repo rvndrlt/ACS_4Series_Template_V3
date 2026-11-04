@@ -147,7 +147,8 @@ These are NOT touchpanel joins -- they are inter-program EISC signal numbers.
 | subsystemControlEISC | 0x9D | Subsystem routing TP 1-20 | Per-TP: (TP#-1)*200 + join |
 | subsystemControlEISC2 | 0x9E | Subsystem routing TP 21+ | Offset from EISC1 |
 | Lighting EISC | 0xB3 | Lighting4Series room control | Slot-based: slot*50 (digital), slot*25 (analog), slot*30 (serial) |
-| VOLUMEEISC | varies | Media player / volume | Per-TP calculated |
+| musicEISC1 | 0x8B | Music routing, zone volume, media player, zone / NAX names (0x9C and 0x8D folded in 2026-11-03) | See join map in ControlSystem.Video.cs |
+| videoEISC1 | 0x8E | Video routing, volume, power, display source / name, NVX address, per-TP subsystem flags (0x8F and 0x91 folded in 2026-11-03) | See join map in ControlSystem.Video.cs |
 
 ---
 

@@ -237,12 +237,12 @@ namespace ACS_4Series_Template_V3.UI
             try { ReleaseTransientSubscriptions(); } catch (Exception ex) { Warn("subscriptions", ex); }
             try { UnsubscribeFromMusicSharingChanges(); } catch (Exception ex) { Warn("musicSharing", ex); }
 
-            // Media player handlers live on the shared VOLUMEEISC and on the contract, so they
+            // Media player handlers live on the shared musicEISC1 (0x8B) and on the contract, so they
             // outlive this panel unless explicitly detached.
             try
             {
-                if (_mpVolumeEiscHandler != null && _parent != null && _parent.VOLUMEEISC != null)
-                    _parent.VOLUMEEISC.SigChange -= _mpVolumeEiscHandler;
+                if (_mpVolumeEiscHandler != null && _parent != null && _parent.musicEISC1 != null)
+                    _parent.musicEISC1.SigChange -= _mpVolumeEiscHandler;
                 if (_HTMLContract != null)
                 {
                     if (_mpCrpcTxHandler != null) _HTMLContract.MediaPlayerObject.CRPC_TX -= _mpCrpcTxHandler;

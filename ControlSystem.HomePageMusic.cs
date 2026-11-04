@@ -227,7 +227,7 @@ namespace ACS_4Series_Template_V3
                             ushort audioID = manager.RoomZ[roomNumber].AudioID;
                             if (logging) CrestronConsole.PrintLine("HMZDIAG SetVolume slot={0} Room={1} AudioID={2} val={3}", capturedIndex, manager.RoomZ[roomNumber].Name, audioID, args.SigArgs.Sig.UShortValue);
                             if (audioID > 0)
-                                VOLUMEEISC.UShortInput[audioID].UShortValue = args.SigArgs.Sig.UShortValue;
+                                musicEISC1.UShortInput[audioID].UShortValue = args.SigArgs.Sig.UShortValue;
                         }
                     };
                 }

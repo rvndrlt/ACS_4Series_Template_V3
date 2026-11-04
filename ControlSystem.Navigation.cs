@@ -355,8 +355,8 @@ namespace ACS_4Series_Template_V3
 
         public void SelectZone(ushort TPNumber, ushort zoneListButtonNumber, bool selectDefaultSubsystem)
         {
-            //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[(ushort)(TPNumber + 100)].BoolValue = false;
-            //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[TPNumber].BoolValue = false;
+            //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + TPNumber)].BoolValue = false;
+            //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + TPNumber)].BoolValue = false;
             manager.touchpanelZ[TPNumber].CurrentSubsystemIsAudio = false;
             manager.touchpanelZ[TPNumber].CurrentSubsystemIsVideo = false;
             
@@ -780,9 +780,9 @@ namespace ACS_4Series_Template_V3
             if (manager.touchpanelZ[TPNumber].CurrentPageNumber > 0)
             {
                 manager.touchpanelZ[TPNumber].CurrentPageNumber = 2;
-                //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[TPNumber].BoolValue = false;//current subsystem is not video
+                //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + TPNumber)].BoolValue = false;//current subsystem is not video
                 manager.touchpanelZ[TPNumber].CurrentSubsystemIsVideo = false;
-                //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[(ushort)(TPNumber + 100)].BoolValue = false;//current subsystem is not audio
+                //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + TPNumber)].BoolValue = false;//current subsystem is not audio
             }
             else
             {
@@ -860,8 +860,8 @@ namespace ACS_4Series_Template_V3
             }
             ushort zoneButtonNumber = (ushort)(manager.Floorz[floorNumber].IncludedRooms.IndexOf(currentRoom) + 1);
             manager.touchpanelZ[TPNumber].CurrentPageNumber = (ushort)TouchpanelUI.CurrentPageType.RoomSubsystemList;
-            //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[(ushort)(TPNumber + 100)].BoolValue = false;
-            //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[TPNumber].BoolValue = false;
+            //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + TPNumber)].BoolValue = false;
+            //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + TPNumber)].BoolValue = false;
             manager.touchpanelZ[TPNumber].CurrentSubsystemIsVideo = false;
             manager.touchpanelZ[TPNumber].CurrentFloorNum = floorNumber;
 
@@ -911,7 +911,7 @@ namespace ACS_4Series_Template_V3
             manager.touchpanelZ[TPNumber].UserInterface.BooleanInput[21].BoolValue = false;
             manager.touchpanelZ[TPNumber].CloseAllMusicMenus();
             manager.touchpanelZ[TPNumber].CurrentPageNumber = (ushort)TouchpanelUI.CurrentPageType.RoomList;
-            //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[(ushort)(TPNumber + 100)].BoolValue = false;
+            //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + TPNumber)].BoolValue = false;
             manager.touchpanelZ[TPNumber].CurrentSubsystemIsAudio = false;
             manager.touchpanelZ[TPNumber].videoPageFlips(0);
             if (manager.FloorScenarioZ[manager.touchpanelZ[TPNumber].FloorScenario].IncludedFloors.Count > 1)
@@ -919,14 +919,14 @@ namespace ACS_4Series_Template_V3
                 UpdateTPFloorNames(TPNumber);
             }
 
-            //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[TPNumber].BoolValue = false;
+            //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + TPNumber)].BoolValue = false;
             manager.touchpanelZ[TPNumber].CurrentSubsystemIsVideo = false;
             manager.touchpanelZ[TPNumber].subsystemPageFlips(1000);
 
             SelectFloor(TPNumber, 0);
             subsystemEISC.BooleanInput[(ushort)(TPNumber + 200)].BoolValue = false;
 
-            // The two imageEISC clears above are page state. The volume binding is not — restore
+            // The two subsystem-flag clears above are page state. The volume binding is not — restore
             // it to the last selected subsystem so the hard keys keep working from the room list.
             UpdateVolumeSubsystemFlags(TPNumber);
         }
@@ -1020,7 +1020,7 @@ namespace ACS_4Series_Template_V3
                 manager.touchpanelZ[TPNumber].UserInterface.BooleanInput[12].BoolValue = false;
                 manager.touchpanelZ[TPNumber].subsystemPageFlips(10000);
                 UpdateSubsystemListSelectedFeedback(TPNumber, 0);//home: no room subsystem is selected any more
-                //VOLUME BINDING - only a Video/Audio selection may change these joins: imageEISC.BooleanInput[TPNumber].BoolValue = false;
+                //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + TPNumber)].BoolValue = false;
                 manager.touchpanelZ[TPNumber].CurrentSubsystemIsVideo = false;
                 manager.touchpanelZ[TPNumber].CurrentPageNumber = 0;
                 // CurrentSubsystemIsVideo just went false, but the volume buttons still ramp video

@@ -307,8 +307,8 @@ namespace ACS_4Series_Template_V3
                     {
                         manager.RoomZ[currentRoomNum].LastSystemVid = true;
                         //the current subsystem is video bool lets the video EQUIPID pass / it also enables the video module for volume
-                        imageEISC.BooleanInput[TPNumber].BoolValue = true;//current subsystem is video
-                        imageEISC.BooleanInput[(ushort)(TPNumber + 100)].BoolValue = false;
+                        videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + TPNumber)].BoolValue = true;//current subsystem is video
+                        videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + TPNumber)].BoolValue = false;
                         videoSystemControl.UpdateTPVideoMenu(TPNumber);
                         if (manager.RoomZ[currentRoomNum].CurrentVideoSrc == 0)
                         {
@@ -319,8 +319,8 @@ namespace ACS_4Series_Template_V3
                     {
                         manager.RoomZ[currentRoomNum].LastSystemVid = false;
                         //the current subsystem is audio bool lets the audio EQUIPID pass
-                        imageEISC.BooleanInput[(ushort)(TPNumber + 100)].BoolValue = true;//current subsystem is audio
-                        imageEISC.BooleanInput[TPNumber].BoolValue = false;//current subsystem is NOT video
+                        videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + TPNumber)].BoolValue = true;//current subsystem is audio
+                        videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + TPNumber)].BoolValue = false;//current subsystem is NOT video
 
                         ushort currentMusicSrc = manager.RoomZ[currentRoomNum].CurrentMusicSrc;
                         if (currentMusicSrc > 0)
@@ -338,7 +338,7 @@ namespace ACS_4Series_Template_V3
                     {
                         // Climate / Lights / Shades / anything else.
                         //
-                        // DO NOT touch imageEISC TPNumber / TPNumber+100 here. Those two joins are
+                        // DO NOT touch the videoEISC1 1000+TP / 1100+TP flags here. Those two joins are
                         // "last selected subsystem was video / audio" — the volume binding — and
                         // ONLY selecting Video or Audio may change them. This branch used to clear
                         // BOTH, so opening Climate or Lights unbound the panel's volume: the pair
@@ -434,7 +434,7 @@ namespace ACS_4Series_Template_V3
             manager.RoomZ[currentRoomNumber].CurrentSubsystem = SubsystemNumber;
             SetTPCurrentSubsystemBools(TPNumber);//from select subsystem page
             UpdateSubsystemListSelectedFeedback(TPNumber);//keep the list highlight on the page we just opened
-            // SetTPCurrentSubsystemBools above already owns the imageEISC video/audio binding, and
+            // SetTPCurrentSubsystemBools above already owns the videoEISC1 video/audio binding, and
             // only for a Video or Audio selection. This used to add its own
             // "if audio -> true else -> FALSE" on TPNumber+100, so opening Climate from the
             // subsystem page cleared the audio binding right back off again.
@@ -540,9 +540,9 @@ namespace ACS_4Series_Template_V3
         }
 
         /// <summary>
-        /// Tell SIMPL which subsystem this panel's volume belongs to: imageEISC (0x91) digitals
-        /// 1-100 = "current subsystem is video", 101-200 = "current subsystem is audio". The pair
-        /// is mutually exclusive — 101-200 is simply the inverse of 1-100.
+        /// Tell SIMPL which subsystem this panel's volume belongs to: videoEISC1 (0x8E) digitals
+        /// 1001-1100 = "current subsystem is video", 1101-1200 = "current subsystem is audio" (0x91 digitals 1-200 until 2026-11-03). The pair
+        /// is mutually exclusive — the audio flag is simply the inverse of the video flag.
         ///
         /// These must track the LAST SELECTED SUBSYSTEM, not the page on screen. They were doing
         /// the opposite: set true in only two places (selecting a video source at
@@ -565,7 +565,7 @@ namespace ACS_4Series_Template_V3
             try
             {
                 if (!manager.touchpanelZ.ContainsKey(TPNumber)) return;
-                if (imageEISC == null) return;
+                if (videoEISC1 == null) return;
 
                 bool toAudio;
                 ushort curSub = manager.touchpanelZ[TPNumber].CurrentSubsystemNumber;
@@ -582,8 +582,8 @@ namespace ACS_4Series_Template_V3
                     toAudio = ResolveVolumeTargetIsAudio(TPNumber);
                 }
 
-                imageEISC.BooleanInput[TPNumber].BoolValue = !toAudio;
-                imageEISC.BooleanInput[(ushort)(TPNumber + 100)].BoolValue = toAudio;
+                videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + TPNumber)].BoolValue = !toAudio;
+                videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + TPNumber)].BoolValue = toAudio;
             }
             catch (Exception ex)
             {
@@ -596,15 +596,15 @@ namespace ACS_4Series_Template_V3
         ///
         /// The per-panel version only runs when that panel navigates, so a panel nobody has
         /// touched sits at the join's default — both flags low, which is a state the pair is
-        /// never supposed to be in. That is also what the whole bank looks like after the image
+        /// never supposed to be in. That is also what the whole bank looks like after the video
         /// EISC drops and reconnects, or after the SIMPL side restarts: the far end resets to
         /// defaults and nothing here re-drives it, so all 200 joins read low until each panel is
-        /// individually navigated. Call this at startup and on every imageEISC online transition
+        /// individually navigated. Call this at startup and on every videoEISC1 online transition
         /// so the bank is always fully defined.
         /// </summary>
         public void RefreshAllVolumeSubsystemFlags()
         {
-            if (imageEISC == null) return;
+            if (videoEISC1 == null) return;
             foreach (var tp in manager.touchpanelZ)
             {
                 UpdateVolumeSubsystemFlags(tp.Key);
@@ -619,7 +619,7 @@ namespace ACS_4Series_Template_V3
         /// target is audio (analog 1 is not video volume then).
         ///
         /// The level comes from ONE OF TWO places depending on the room's video config scenario:
-        ///   VideoVolThroughDistAudio -> VOLUMEEISC (0x9C), indexed by GetVideoAudioID
+        ///   VideoVolThroughDistAudio -> musicEISC1 (0x8B) analog 0+audioID, indexed by GetVideoAudioID
         ///   everything else          -> videoEISC1 (0x8E), dedicated analog 100+TP
         /// Reading the wrong one is how the gauge ends up at 0.
         ///
@@ -637,7 +637,7 @@ namespace ACS_4Series_Template_V3
                 ushort roomNum = tp.CurrentRoomNum;
                 if (!manager.RoomZ.ContainsKey(roomNum)) return;
 
-                // Distributed-audio path: the level lives on VOLUMEEISC keyed by audio switcher
+                // Distributed-audio path: the level lives on musicEISC1 keyed by audio switcher
                 // output, not on the dedicated video join. See PushDistAudioVideoVolume.
                 ushort vidConfigScenario = manager.RoomZ[roomNum].ConfigurationScenario;
                 if (vidConfigScenario > 0
@@ -645,8 +645,8 @@ namespace ACS_4Series_Template_V3
                     && manager.VideoConfigScenarioZ[vidConfigScenario].VideoVolThroughDistAudio)
                 {
                     ushort videoAudioID = GetVideoAudioID(roomNum);
-                    if (videoAudioID == 0 || VOLUMEEISC == null) return;
-                    tp.UserInterface.UShortInput[1].UShortValue = VOLUMEEISC.UShortOutput[videoAudioID].UShortValue;
+                    if (videoAudioID == 0 || musicEISC1 == null) return;
+                    tp.UserInterface.UShortInput[1].UShortValue = musicEISC1.UShortOutput[videoAudioID].UShortValue;
                     return;
                 }
 
@@ -1214,18 +1214,6 @@ namespace ACS_4Series_Template_V3
             videoEISC3.UShortInput[(ushort)(TPNumber + 100)].UShortValue = currentSleepScenario;
             videoEISC3.UShortInput[(ushort)(TPNumber + 200)].UShortValue = currentFormatScenario;
 
-            if (currentSleepScenario > 0)
-            {
-                videoEISC2.UShortInput[(ushort)(TPNumber + 200)].UShortValue = (ushort)manager.SleepScenarioZ[currentSleepScenario].SleepCmds.Count;
-            }
-            if (currentLiftScenario > 0)
-            {
-                videoEISC2.UShortInput[(ushort)(TPNumber + 300)].UShortValue = (ushort)manager.LiftScenarioZ[currentLiftScenario].LiftCmds.Count;
-            }
-            if (currentFormatScenario > 0)
-            {
-                videoEISC2.UShortInput[(ushort)(TPNumber + 400)].UShortValue = (ushort)manager.FormatScenarioZ[currentFormatScenario].FormatCmds.Count;
-            }
             if (currentLiftScenario > 0)
             {
                 videoEISC3.StringInput[(ushort)(TPNumber)].StringValue = manager.LiftScenarioZ[(ushort)(currentLiftScenario)].ButtonLabel;

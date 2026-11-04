@@ -38,12 +38,12 @@ namespace ACS_4Series_Template_V3.UI
                         ushort stringNumber = (ushort)(args.Sig.Number);
                         // CRPC
                         if (stringNumber == 1) { 
-                            _parent.VOLUMEEISC.StringInput[(ushort)((TPNumber))].StringValue = args.Sig.StringValue;
+                            _parent.musicEISC1.StringInput[(ushort)((TPNumber))].StringValue = args.Sig.StringValue;
                         }
                         // Message
                         else if (stringNumber == 3)
                         {
-                            _parent.VOLUMEEISC.StringInput[(ushort)((TPNumber) + 100)].StringValue = args.Sig.StringValue;
+                            _parent.musicEISC1.StringInput[(ushort)((TPNumber) + 100)].StringValue = args.Sig.StringValue;
                         }
                     }
                     break;
@@ -455,7 +455,7 @@ namespace ACS_4Series_Template_V3.UI
                     ushort audioID = _parent.manager.RoomZ[roomNumber].AudioID;
                     if (audioID > 0)
                     {
-                        _parent.VOLUMEEISC.UShortInput[audioID].UShortValue = args.Sig.UShortValue;
+                        _parent.musicEISC1.UShortInput[audioID].UShortValue = args.Sig.UShortValue;
                     }
                 }
             }

@@ -1237,7 +1237,7 @@ namespace ACS_4Series_Template_V3.QuickActions
                         {
                             if (z.AudioId > 0 && z.Source > 0)
                             {
-                                _parent.VOLUMEEISC.UShortInput[z.AudioId].UShortValue = z.Volume;
+                                _parent.musicEISC1.UShortInput[z.AudioId].UShortValue = z.Volume;
                             }
                         }
                     }, 3000);
@@ -1495,7 +1495,7 @@ namespace ACS_4Series_Template_V3.QuickActions
         }
 
         /// <summary>Snapshot included audio zones' cached state — same reads the legacy
-        /// XML writeSubsystems() does (CurrentMusicSrc + VOLUMEEISC output). Zones for
+        /// old XML writeSubsystems() did (CurrentMusicSrc + zone volume feedback). Zones for
         /// excluded rooms are omitted from the payload entirely, so recall never
         /// touches them.</summary>
         private QuickAction SnapshotMusic(string name, List<ushort> includeRooms)
@@ -1509,7 +1509,7 @@ namespace ACS_4Series_Template_V3.QuickActions
                     {
                         AudioId = rm.Value.AudioID,
                         Source = rm.Value.CurrentMusicSrc,
-                        Volume = _parent.VOLUMEEISC.UShortOutput[rm.Value.AudioID].UShortValue
+                        Volume = _parent.musicEISC1.UShortOutput[rm.Value.AudioID].UShortValue
                     });
                 }
             }
@@ -1728,7 +1728,7 @@ namespace ACS_4Series_Template_V3.QuickActions
                     {
                         AudioId = rm.Value.AudioID,
                         Source = rm.Value.CurrentMusicSrc,
-                        Volume = _parent.VOLUMEEISC.UShortOutput[rm.Value.AudioID].UShortValue
+                        Volume = _parent.musicEISC1.UShortOutput[rm.Value.AudioID].UShortValue
                     });
                 }
             }

@@ -59,15 +59,6 @@ namespace ACS_4Series_Template_V3.QuickActions
                 }
             }
         }
-        public void SelectQuickActionIncludedSubsystem(ushort buttonNumber)
-        {
-            CrestronConsole.PrintLine("quick action to save {0}", _parent.quickActionXML.quickActionToRecallOrSave);
-            if (buttonNumber > 0 && _parent.quickActionXML.quickActionToRecallOrSave > 0)
-            {
-                //toggle the button feedback
-                _parent.imageEISC.BooleanInput[(ushort)(buttonNumber + 220)].BoolValue = !_parent.imageEISC.BooleanInput[(ushort)(buttonNumber + 220)].BoolValue;
-            }
-        }
         /// <summary>
         /// Native-panel (XML preset) climate recall. Translates the zone-indexed preset arrays
         /// into a ClimatePayload and hands it to QuickActionManager's paced sweep, which is the

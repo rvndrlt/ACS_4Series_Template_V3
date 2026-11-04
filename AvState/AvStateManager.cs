@@ -44,8 +44,8 @@ namespace ACS_4Series_Template_V3.AvState
     ///        and what the decoder reported is logged — the next restart proves it either way.
     ///
     /// NAX    The template sends NAX routing to SIMPL over EISCs: musicEISC1 (0x8B) analogs 500+zone
-    ///        (switcher input) and 600+n (streaming provider), and musicEISC3 (0x8D) serials
-    ///        300+zone (multicast stream) and 500+zone (source name to the zone module). A restarted
+    ///        (switcher input) and 600+n (streaming provider), and serials
+    ///        300+zone (multicast stream) and 400+zone (source name to the zone module; 0x8D 300+/500+ until 2026-11-03). A restarted
     ///        program's EISC values all start at 0 / empty, so the same reconnect would cut every
     ///        zone. They are saved with the rest of the state (read back from the EISC inputs, since
     ///        a dozen call sites write them) and re-sent by RestoreEiscRouting() immediately after
@@ -61,8 +61,8 @@ namespace ACS_4Series_Template_V3.AvState
     ///        connects, but only for an output whose saved TV source (or music, for a receiver
     ///        playing music) passes the same-source check — otherwise it stays 0, i.e. off.
     ///
-    /// PANELS Per panel: imageEISC (0x91) digital TP / TP+100 ("current subsystem is video / audio")
-    ///        and videoEISC1 (0x8E) analog 300+TP (the video source equip ID that connects the
+    /// PANELS Per panel: videoEISC1 (0x8E) digital 1000+TP / 1100+TP ("current subsystem is video / audio")
+    ///        and analog 300+TP on the same EISC (the video source equip ID that connects the
     ///        panel's controls to a source in SIMPL), plus each room's volume owner (LastSystemVid).
     ///        Sent right after EISC registration so SIMPL never sees zeros; once the TVs are restored
     ///        the program recalculates them itself for each panel's (default) room, which is then
@@ -227,7 +227,7 @@ namespace ACS_4Series_Template_V3.AvState
         }
 
         /// <summary>
-        /// Re-send the NAX routing (0x8B analogs 500+/600+, 0x8D serials 300+/500+) exactly as it
+        /// Re-send the NAX routing (0x8B analogs 500+/600+, serials 300+/400+) exactly as it
         /// was. Call IMMEDIATELY after the EISCs are registered — the link connects a moment later
         /// and its first update to SIMPL should already carry these values, not zeros.
         /// </summary>
@@ -246,9 +246,9 @@ namespace ACS_4Series_Template_V3.AvState
                 int a = 0, s = 0;
                 a += WriteAnalogs(_cs.musicEISC1, nax["a500"] as JObject, 500);
                 a += WriteAnalogs(_cs.musicEISC1, nax["a600"] as JObject, 600);
-                s += WriteSerials(_cs.musicEISC3, nax["s300"] as JObject, 300);
-                s += WriteSerials(_cs.musicEISC3, nax["s500"] as JObject, 500);
-                string line = string.Format("NAX ROUTING re-sent to SIMPL: {0} analog(s) on 0x8B, {1} serial(s) on 0x8D - {2}", a, s, note);
+                s += WriteSerials(_cs.musicEISC1, nax["s300"] as JObject, ControlSystem.ZoneMulticastJoinBase);
+                s += WriteSerials(_cs.musicEISC1, nax["s500"] as JObject, ControlSystem.ZoneSourceNameJoinBase);
+                string line = string.Format("NAX ROUTING re-sent to SIMPL: {0} analog(s), {1} serial(s) on 0x8B - {2}", a, s, note);
                 CrestronConsole.PrintLine("[AVSTATE] {0}", line);
                 Log(line);
             }
@@ -354,8 +354,8 @@ namespace ACS_4Series_Template_V3.AvState
         }
 
         /// <summary>
-        /// Put each room's volume owner back and re-send the saved per-panel joins (0x91 digitals
-        /// 1-200, 0x8E analogs 301-400). Call right after the EISCs are registered, before the
+        /// Put each room's volume owner back and re-send the saved per-panel joins (0x8E digitals
+        /// 1001-1200, analogs 301-400). Call right after the EISCs are registered, before the
         /// panels are started (the resolver they use reads LastSystemVid).
         /// </summary>
         public void RestorePanels()
@@ -385,7 +385,7 @@ namespace ACS_4Series_Template_V3.AvState
                     return;
                 }
                 int joins = WritePanelJoins(panels);
-                string line = string.Format("PANELS re-sent to SIMPL: {0} join(s) on 0x91/0x8E", joins);
+                string line = string.Format("PANELS re-sent to SIMPL: {0} join(s) on 0x8E", joins);
                 CrestronConsole.PrintLine("[AVSTATE] {0}", line);
                 Log(line);
             }
@@ -399,7 +399,7 @@ namespace ACS_4Series_Template_V3.AvState
         // (config changed) is sent as 0 rather than binding the panel to the wrong device.
         private int WritePanelJoins(JObject panels)
         {
-            if (panels == null || _cs.imageEISC == null || _cs.videoEISC1 == null) { return 0; }
+            if (panels == null || _cs.videoEISC1 == null) { return 0; }
             var manager = _cs.manager;
             var equipIds = new HashSet<ushort>(manager.VideoSourceZ.Values.Select(v => v.EquipID));
             int n = 0;
@@ -411,8 +411,8 @@ namespace ACS_4Series_Template_V3.AvState
                 bool aud = (bool?)p.Value["aud"] ?? false;
                 ushort equip = (ushort?)p.Value["equip"] ?? 0;
                 if (equip != 0 && !equipIds.Contains(equip)) { equip = 0; }
-                _cs.imageEISC.BooleanInput[tpNum].BoolValue = vid;
-                _cs.imageEISC.BooleanInput[(ushort)(tpNum + 100)].BoolValue = aud;
+                _cs.videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + tpNum)].BoolValue = vid;
+                _cs.videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + tpNum)].BoolValue = aud;
                 _cs.videoEISC1.UShortInput[(ushort)(tpNum + 300)].UShortValue = equip;
                 n += 3;
             }
@@ -424,13 +424,13 @@ namespace ACS_4Series_Template_V3.AvState
         {
             var o = new JObject();
             var manager = _cs.manager;
-            if (_cs.imageEISC == null || _cs.videoEISC1 == null) { return o; }
+            if (_cs.videoEISC1 == null) { return o; }
             foreach (var kv in manager.touchpanelZ)
             {
                 ushort tpNum = kv.Key;
                 if (tpNum == 0 || tpNum > 100) { continue; }
-                bool vid = _cs.imageEISC.BooleanInput[tpNum].BoolValue;
-                bool aud = _cs.imageEISC.BooleanInput[(ushort)(tpNum + 100)].BoolValue;
+                bool vid = _cs.videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + tpNum)].BoolValue;
+                bool aud = _cs.videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + tpNum)].BoolValue;
                 ushort equip = _cs.videoEISC1.UShortInput[(ushort)(tpNum + 300)].UShortValue;
                 if (!vid && !aud && equip == 0) { continue; }
                 o[tpNum.ToString()] = new JObject { ["vid"] = vid, ["aud"] = aud, ["equip"] = equip };
@@ -736,8 +736,8 @@ namespace ACS_4Series_Template_V3.AvState
             var nax = new JObject();
             nax["a500"] = ReadAnalogs(_cs.musicEISC1, 500);
             nax["a600"] = ReadAnalogs(_cs.musicEISC1, 600);
-            nax["s300"] = ReadSerials(_cs.musicEISC3, 300, "0.0.0.0");
-            nax["s500"] = ReadSerials(_cs.musicEISC3, 500, null);
+            nax["s300"] = ReadSerials(_cs.musicEISC1, ControlSystem.ZoneMulticastJoinBase, "0.0.0.0");
+            nax["s500"] = ReadSerials(_cs.musicEISC1, ControlSystem.ZoneSourceNameJoinBase, null); // key kept from 0x8D serial 500+ so saved state still restores
             return nax;
         }
 

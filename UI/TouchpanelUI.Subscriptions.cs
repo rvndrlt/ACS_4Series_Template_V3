@@ -678,15 +678,24 @@ namespace ACS_4Series_Template_V3.UI
             if (_mpMessageTxHandler != null)
                 this._HTMLContract.MediaPlayerObject.MESSAGE_TX -= _mpMessageTxHandler;
             if (_mpVolumeEiscHandler != null)
-                _parent.VOLUMEEISC.SigChange -= _mpVolumeEiscHandler;
+                _parent.musicEISC1.SigChange -= _mpVolumeEiscHandler;
+
+            // Media player joins live on musicEISC1 (0x8B), moved from VOLUMEEISC (0x9C) 2026-11-03.
+            // Join map: ControlSystem.Video.cs.
+            ushort crpcJoin = (ushort)(ControlSystem.MediaCrpcJoinBase + this.Number);
+            ushort messageJoin = (ushort)(ControlSystem.MediaMessageJoinBase + this.Number);
+            ushort playerNameJoin = (ushort)(ControlSystem.MediaPlayerNameJoinBase + this.Number);
+            ushort refreshJoin = (ushort)(ControlSystem.MediaRefreshJoinBase + this.Number);
+            ushort offlineJoin = (ushort)(ControlSystem.MediaOfflineJoinBase + this.Number);
+            ushort useMessageJoin = (ushort)(ControlSystem.MediaUseMessageJoinBase + this.Number);
 
             // Set initial values from current EISC state
-            this._HTMLContract.MediaPlayerObject.CRPC_RX((sig, wh) => sig.StringValue = _parent.VOLUMEEISC.StringOutput[this.Number].StringValue);
-            this._HTMLContract.MediaPlayerObject.MESSAGE_RX((sig, wh) => sig.StringValue = _parent.VOLUMEEISC.StringOutput[(ushort)(this.Number + 100)].StringValue);
-            this._HTMLContract.MediaPlayerObject.PLAYER_NAME((sig, wh) => sig.StringValue = _parent.VOLUMEEISC.StringOutput[(ushort)(this.Number + 200)].StringValue);
-            this._HTMLContract.MediaPlayerObject.REFRESH((sig, wh) => sig.BoolValue = _parent.VOLUMEEISC.BooleanOutput[this.Number].BoolValue);
-            this._HTMLContract.MediaPlayerObject.OFFLINE((sig, wh) => sig.BoolValue = _parent.VOLUMEEISC.BooleanOutput[(ushort)(this.Number + 100)].BoolValue);
-            this._HTMLContract.MediaPlayerObject.USE_MESSAGE((sig, wh) => sig.BoolValue = _parent.VOLUMEEISC.BooleanOutput[(ushort)(this.Number + 200)].BoolValue);
+            this._HTMLContract.MediaPlayerObject.CRPC_RX((sig, wh) => sig.StringValue = _parent.musicEISC1.StringOutput[crpcJoin].StringValue);
+            this._HTMLContract.MediaPlayerObject.MESSAGE_RX((sig, wh) => sig.StringValue = _parent.musicEISC1.StringOutput[messageJoin].StringValue);
+            this._HTMLContract.MediaPlayerObject.PLAYER_NAME((sig, wh) => sig.StringValue = _parent.musicEISC1.StringOutput[playerNameJoin].StringValue);
+            this._HTMLContract.MediaPlayerObject.REFRESH((sig, wh) => sig.BoolValue = _parent.musicEISC1.BooleanOutput[refreshJoin].BoolValue);
+            this._HTMLContract.MediaPlayerObject.OFFLINE((sig, wh) => sig.BoolValue = _parent.musicEISC1.BooleanOutput[offlineJoin].BoolValue);
+            this._HTMLContract.MediaPlayerObject.USE_MESSAGE((sig, wh) => sig.BoolValue = _parent.musicEISC1.BooleanOutput[useMessageJoin].BoolValue);
 
             // Route EISC outputs (from SIMPL/NAX) to the contract
             _mpVolumeEiscHandler = (device, args) =>
@@ -696,33 +705,33 @@ namespace ACS_4Series_Template_V3.UI
 
                 if (args.Sig.Type == Crestron.SimplSharpPro.eSigType.String)
                 {
-                    if (sigNumber == this.Number)
+                    if (sigNumber == crpcJoin)
                         this._HTMLContract.MediaPlayerObject.CRPC_RX((sig, wh) => sig.StringValue = args.Sig.StringValue);
-                    else if (sigNumber == this.Number + 100)
+                    else if (sigNumber == messageJoin)
                         this._HTMLContract.MediaPlayerObject.MESSAGE_RX((sig, wh) => sig.StringValue = args.Sig.StringValue);
-                    else if (sigNumber == this.Number + 200)
+                    else if (sigNumber == playerNameJoin)
                         this._HTMLContract.MediaPlayerObject.PLAYER_NAME((sig, wh) => sig.StringValue = args.Sig.StringValue);
                 }
                 else if (args.Sig.Type == Crestron.SimplSharpPro.eSigType.Bool)
                 {
-                    if (sigNumber == this.Number)
+                    if (sigNumber == refreshJoin)
                         this._HTMLContract.MediaPlayerObject.REFRESH((sig, wh) => sig.BoolValue = args.Sig.BoolValue);
-                    else if (sigNumber == this.Number + 100)
+                    else if (sigNumber == offlineJoin)
                         this._HTMLContract.MediaPlayerObject.OFFLINE((sig, wh) => sig.BoolValue = args.Sig.BoolValue);
-                    else if (sigNumber == this.Number + 200)
+                    else if (sigNumber == useMessageJoin)
                         this._HTMLContract.MediaPlayerObject.USE_MESSAGE((sig, wh) => sig.BoolValue = args.Sig.BoolValue);
                 }
             };
-            _parent.VOLUMEEISC.SigChange += _mpVolumeEiscHandler;
+            _parent.musicEISC1.SigChange += _mpVolumeEiscHandler;
 
             // Route contract TX events (from HTML media player) to the EISC
             _mpCrpcTxHandler = (sender, args) =>
             {
-                _parent.VOLUMEEISC.StringInput[this.Number].StringValue = args.SigArgs.Sig.StringValue;
+                _parent.musicEISC1.StringInput[crpcJoin].StringValue = args.SigArgs.Sig.StringValue;
             };
             _mpMessageTxHandler = (sender, args) =>
             {
-                _parent.VOLUMEEISC.StringInput[(ushort)(this.Number + 100)].StringValue = args.SigArgs.Sig.StringValue;
+                _parent.musicEISC1.StringInput[messageJoin].StringValue = args.SigArgs.Sig.StringValue;
             };
             this._HTMLContract.MediaPlayerObject.CRPC_TX += _mpCrpcTxHandler;
             this._HTMLContract.MediaPlayerObject.MESSAGE_TX += _mpMessageTxHandler;

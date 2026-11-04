@@ -659,7 +659,7 @@ namespace ACS_4Series_Template_V3.Room
         ///
         /// Never read this directly to route a command: go through
         /// ControlSystem.ResolveVolumeTargetIsAudio(), which layers the room-capability and
-        /// only-one-system-on rules on top. It also drives the imageEISC video/audio binding
+        /// only-one-system-on rules on top. It also drives the videoEISC1 1000+/1100+ video/audio binding
         /// digitals that tell SIMPL which system the panel's volume belongs to.
         /// </summary>
         public bool LastSystemVid { get; set; }

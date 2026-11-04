@@ -227,14 +227,14 @@ namespace ACS_4Series_Template_V3.UI
             }
 
             // Audio source page volume slider (AUDIO_SUB1) — raw analog join 2.
-            // Feedback also uses join 2 (UShortInput[2] set by Volume_Sigchange).
+            // Feedback also uses join 2 (UShortInput[2] set by MusicSigChange.ZoneVolumeChanged).
             if (args.Sig.Number == 2)
             {
                 if (this.CurrentSubsystemIsAudio &&
                     _parent.manager.RoomZ.ContainsKey(this.CurrentRoomNum))
                 {
                     ushort audioID = _parent.manager.RoomZ[this.CurrentRoomNum].AudioID;
-                    _parent.VOLUMEEISC.UShortInput[audioID].UShortValue = args.Sig.UShortValue;
+                    _parent.musicEISC1.UShortInput[audioID].UShortValue = args.Sig.UShortValue;
                 }
             }
         }
@@ -924,7 +924,7 @@ namespace ACS_4Series_Template_V3.UI
         {
             if (!_parent.manager.touchpanelZ[tpNumber].Name.ToUpper().Contains("IPHONE"))
             {
-                //VOLUME BINDING - only a Video/Audio selection may change these joins: _parent.imageEISC.BooleanInput[tpNumber].BoolValue = false;
+                //VOLUME BINDING - only a Video/Audio selection may change these joins: _parent.videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + tpNumber)].BoolValue = false;
                 this.CurrentSubsystemIsVideo = false;
                 subsystemPageFlips(1000);
             }

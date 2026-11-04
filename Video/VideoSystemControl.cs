@@ -290,8 +290,8 @@ namespace ACS_4Series_Template_V3.Video
                     // Deliberately NOT clearing the NVX stream location on off. Dropping the
                     // subscription is what black-screens any other decoder still watching this
                     // same source; powering the display off is enough to blank this TV.
-                    //_parent.videoEISC2.StringInput[(ushort)(videoSwitcherOutputNum + 200)].StringValue = "0.0.0.0"; //clear the NVX multicast address
-                    _parent.videoEISC2.UShortInput[(ushort)(displayNumber + 400)].UShortValue = 0;
+                    //_parent.videoEISC1.StringInput[(ushort)(videoSwitcherOutputNum + ControlSystem.NvxStreamAddressJoinBase)].StringValue = "0.0.0.0"; //clear the NVX multicast address
+                    _parent.videoEISC1.UShortInput[(ushort)(displayNumber + ControlSystem.DisplaySourceJoinBase)].UShortValue = 0;
                     _parent.manager.VideoDisplayZ[displayNumber].CurrentVideoSrc = 0;//clear the current source for the display
                     _parent.manager.RoomZ[currentRoomNum].UpdateVideoSrcStatus(0);//from selectDisplayVideoSource
 
@@ -361,8 +361,8 @@ namespace ACS_4Series_Template_V3.Video
                     _parent.videoEISC1.UShortInput[(ushort)(videoSwitcherOutputNum + 800)].UShortValue = _parent.manager.VideoSrcScenarioZ[vsrcScenario].AltSwitcherInputs[adjustedButtonNum];
                     if (_parent.manager.VideoSrcScenarioZ[vsrcScenario].DisplayInputs[adjustedButtonNum] > 0)
                         _parent.PulseDisplayPower(videoSwitcherOutputNum, true);//digital 700+out, fires on every source press
-                    _parent.videoEISC2.StringInput[(ushort)(videoSwitcherOutputNum + 200)].StringValue = _parent.manager.VideoSourceZ[currentVSRC].StreamLocation;//set the DM NVX Video Source address to subscribe to
-                    _parent.videoEISC2.UShortInput[(ushort)(displayNumber + 400)].UShortValue = currentVSRC; //tell the simpl program which source# the display is viewing
+                    _parent.videoEISC1.StringInput[(ushort)(videoSwitcherOutputNum + ControlSystem.NvxStreamAddressJoinBase)].StringValue = _parent.manager.VideoSourceZ[currentVSRC].StreamLocation;//set the DM NVX Video Source address to subscribe to
+                    _parent.videoEISC1.UShortInput[(ushort)(displayNumber + ControlSystem.DisplaySourceJoinBase)].UShortValue = currentVSRC; //tell the simpl program which source# the display is viewing
 
                     // Set stream on NVX receiver directly
                     var onReceiver = FindReceiverByOutputNum(videoSwitcherOutputNum);
@@ -391,7 +391,7 @@ namespace ACS_4Series_Template_V3.Video
                             {
                                 _parent.musicEISC1.UShortInput[(ushort)(videoAudioID + 500)].UShortValue = 13;//to switcher
                             }
-                            _parent.musicEISC3.StringInput[(ushort)(videoAudioID + 300)].StringValue = _parent.manager.VideoSourceZ[currentVSRC].MultiCastAddress;
+                            _parent.musicEISC1.StringInput[(ushort)(videoAudioID + ControlSystem.ZoneMulticastJoinBase)].StringValue = _parent.manager.VideoSourceZ[currentVSRC].MultiCastAddress;
                             _parent.musicSystemControl.multis[videoAudioID] = _parent.manager.VideoSourceZ[currentVSRC].MultiCastAddress;
                         }
                         else
@@ -467,7 +467,7 @@ namespace ACS_4Series_Template_V3.Video
             }
             //CrestronConsole.PrintLine("display {0}", displayNumber);
             ushort srcGroup = _parent.manager.touchpanelZ[TPNumber].CurrentVSrcGroupNum;
-            _parent.imageEISC.BooleanInput[TPNumber].BoolValue = true;//this tells the program that the current subsystem is video for this panel
+            _parent.videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsVideoJoinBase + TPNumber)].BoolValue = true;//this tells the program that the current subsystem is video for this panel
             _parent.manager.touchpanelZ[TPNumber].CurrentSubsystemIsVideo = true;
             //this will work for panels that don't use the 6 per page analog modes because srcGroup will always be 1
             if (srcGroup > 0 && sourceButtonNumber > 0)
@@ -633,8 +633,8 @@ namespace ACS_4Series_Template_V3.Video
                     // Deliberately NOT clearing the NVX stream location on off. Dropping the
                     // subscription is what black-screens any other decoder still watching this
                     // same source; powering the display off is enough to blank this TV.
-                    //_parent.videoEISC2.StringInput[(ushort)(videoSwitcherOutputNum + 200)].StringValue = "0.0.0.0"; //clear the NVX multicast address
-                    _parent.videoEISC2.UShortInput[(ushort)(currentDisplayNumber + 400)].UShortValue = 0;
+                    //_parent.videoEISC1.StringInput[(ushort)(videoSwitcherOutputNum + ControlSystem.NvxStreamAddressJoinBase)].StringValue = "0.0.0.0"; //clear the NVX multicast address
+                    _parent.videoEISC1.UShortInput[(ushort)(currentDisplayNumber + ControlSystem.DisplaySourceJoinBase)].UShortValue = 0;
                     _parent.manager.VideoDisplayZ[currentDisplayNumber].CurrentVideoSrc = 0;//clear the current source for the display
                     _parent.videoEISC1.UShortInput[(ushort)(videoSwitcherOutputNum + 500)].UShortValue = 0;//this is for the DM. switcher input # to output
                     _parent.videoEISC1.UShortInput[(ushort)(videoSwitcherOutputNum + 900)].UShortValue = 0;//this is for the room module - this may be redundant
@@ -669,8 +669,8 @@ namespace ACS_4Series_Template_V3.Video
                     _parent.videoEISC1.UShortInput[(ushort)(videoSwitcherOutputNum + 800)].UShortValue = _parent.manager.VideoSrcScenarioZ[vsrcScenario].AltSwitcherInputs[adjustedButtonNum];
                     if (_parent.manager.VideoSrcScenarioZ[vsrcScenario].DisplayInputs[adjustedButtonNum] > 0)
                         _parent.PulseDisplayPower(videoSwitcherOutputNum, true);//digital 700+out, fires on every source press
-                    _parent.videoEISC2.StringInput[(ushort)(videoSwitcherOutputNum + 200)].StringValue = _parent.manager.VideoSourceZ[currentVSRC].StreamLocation;//set the DM NVX Video Source address to subscribe to
-                    _parent.videoEISC2.UShortInput[(ushort)(currentDisplayNumber + 400)].UShortValue = currentVSRC; //tell the simpl program which source# the display is viewing
+                    _parent.videoEISC1.StringInput[(ushort)(videoSwitcherOutputNum + ControlSystem.NvxStreamAddressJoinBase)].StringValue = _parent.manager.VideoSourceZ[currentVSRC].StreamLocation;//set the DM NVX Video Source address to subscribe to
+                    _parent.videoEISC1.UShortInput[(ushort)(currentDisplayNumber + ControlSystem.DisplaySourceJoinBase)].UShortValue = currentVSRC; //tell the simpl program which source# the display is viewing
 
                     ushort vidSwitcherIn = _parent.manager.VideoSourceZ[currentVSRC].VidSwitcherInputNumber;
                     if (vidSwitcherIn > 0) // Only route DM for non-NVX sources; NVX sources use streaming, sending 0 triggers off logic
@@ -699,7 +699,7 @@ namespace ACS_4Series_Template_V3.Video
                     {
                         _parent.musicEISC1.UShortInput[(ushort)(videoAudioID + 500)].UShortValue = 13;//to switcher
                     }
-                    _parent.musicEISC3.StringInput[(ushort)(videoAudioID + 300)].StringValue = _parent.manager.VideoSourceZ[currentVSRC].MultiCastAddress;
+                    _parent.musicEISC1.StringInput[(ushort)(videoAudioID + ControlSystem.ZoneMulticastJoinBase)].StringValue = _parent.manager.VideoSourceZ[currentVSRC].MultiCastAddress;
                     _parent.musicSystemControl.multis[videoAudioID] = _parent.manager.VideoSourceZ[currentVSRC].MultiCastAddress;
                     // Only clear the music now-playing when video shares the room's single audio zone.
                     if (!independentAudio)
@@ -771,7 +771,7 @@ namespace ACS_4Series_Template_V3.Video
                 if (_parent.manager.VideoConfigScenarioZ[configScen].VideoVolThroughDistAudio)
                 {
                     ushort audioID = _parent.GetVideoAudioID(roomNumber);//video zone
-                    _parent.musicEISC3.StringInput[(ushort)(audioID + 300)].StringValue = _parent.manager.VideoSourceZ[newVsrc].MultiCastAddress;
+                    _parent.musicEISC1.StringInput[(ushort)(audioID + ControlSystem.ZoneMulticastJoinBase)].StringValue = _parent.manager.VideoSourceZ[newVsrc].MultiCastAddress;
                 }
             }
             else
@@ -988,8 +988,8 @@ namespace ACS_4Series_Template_V3.Video
         ///
         /// When a room's video audio runs through the distributed audio system
         /// (VideoVolThroughDistAudio), the level does NOT arrive on the per-panel subsystem EISC
-        /// analog that normally feeds analog 1 — it arrives on VOLUMEEISC (0x9C) indexed by audio
-        /// switcher output, which Volume_Sigchange handles. That path only ever wrote analog 2
+        /// analog that normally feeds analog 1 — it arrives on musicEISC1 (0x8B) analog 0+audioID, indexed by audio
+        /// switcher output, which MusicSigChange.ZoneVolumeChanged handles. That path only ever wrote analog 2
         /// (the MUSIC gauge) and only matched on room.AudioID, so:
         ///   - the video gauge (analog 1) sat at whatever it last held -> TSR-310 popup read 0
         ///   - rooms with a dedicated TV zone (VideoAudioID > 0) were dropped entirely, since
