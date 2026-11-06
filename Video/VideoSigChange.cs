@@ -35,18 +35,21 @@ namespace ACS_4Series_Template_V3.Video
                     _parent.UsageNote(string.Format("VIDEO REQ  SIMPL videoEISC1 d{0} = all displays off for {1}", args.Sig.Number, _parent.PanelLabel(TPNumber)));
                     _parent.videoSystemControl.TurnOffAllDisplays(TPNumber);
                 }
-                // Video MUTE STATE back from SIMPL, same join the mute command goes out on
-                // (EISC input and output are independent signals). Drives panel digital 156 —
-                // the join both the TSR-310 popup and the HTML page bind their mute feedback to.
-                else if (args.Sig.Number > ControlSystem.VideoMuteJoinBase
-                         && args.Sig.Number <= ControlSystem.VideoMuteJoinBase + 100)
+                // TV / AVR MUTE STATE back from SIMPL, per display, on the same join the mute
+                // command goes out on (EISC input and output are independent signals). Fans out
+                // to panel digital 156 — the join both the TSR-310 popup and the HTML page bind
+                // their mute feedback to — on every panel looking at that display.
+                else if (args.Sig.Number > ControlSystem.TvMuteJoinBase
+                         && args.Sig.Number <= ControlSystem.TvMuteJoinBase + 100)
                 {
-                    ushort TPNumber = (ushort)(args.Sig.Number - ControlSystem.VideoMuteJoinBase);
-                    if (_parent.manager.touchpanelZ.ContainsKey(TPNumber)
-                        && _parent.manager.touchpanelZ[TPNumber].UserInterface != null)
-                    {
-                        _parent.manager.touchpanelZ[TPNumber].UserInterface.BooleanInput[156].BoolValue = args.Sig.BoolValue;
-                    }
+                    ushort displayNumber = (ushort)(args.Sig.Number - ControlSystem.TvMuteJoinBase);
+                    _parent.videoSystemControl.PushDisplayMute(displayNumber, args.Sig.BoolValue, false);
+                }
+                else if (args.Sig.Number > ControlSystem.AvrMuteJoinBase
+                         && args.Sig.Number <= ControlSystem.AvrMuteJoinBase + 100)
+                {
+                    ushort displayNumber = (ushort)(args.Sig.Number - ControlSystem.AvrMuteJoinBase);
+                    _parent.videoSystemControl.PushDisplayMute(displayNumber, args.Sig.BoolValue, true);
                 }
             }
             if (args.Event == eSigEvent.UShortChange)
@@ -58,18 +61,18 @@ namespace ACS_4Series_Template_V3.Video
                     // reconnects, so a select arriving with no button press behind it is the thing to look for.
                     _parent.videoSystemControl.SelectVideoSourceFromTP((ushort)args.Sig.Number, args.Sig.UShortValue, "SIMPL videoEISC1 a" + args.Sig.Number);//from video 1 eisc
                 }
-                // Video volume LEVEL back from SIMPL -> panel analog 1 (the video gauge on both
-                // TSR-310 and HTML). Dedicated join, so unlike the old subsystem-EISC analog it is
-                // never repurposed for light-button or shade-column counts.
+                // TV or AVR volume LEVEL back from SIMPL, per display -> panel analog 1 (the video
+                // gauge on both TSR-310 and HTML) on every panel looking at that display.
+                // Dedicated join, so unlike the old subsystem-EISC analog it is never repurposed
+                // for light-button or shade-column counts.
                 else if (args.Sig.Number > ControlSystem.VideoVolumeLevelJoinBase
                          && args.Sig.Number <= ControlSystem.VideoVolumeLevelJoinBase + 100)
                 {
-                    ushort TPNumber = (ushort)(args.Sig.Number - ControlSystem.VideoVolumeLevelJoinBase);
-                    if (_parent.manager.touchpanelZ.ContainsKey(TPNumber)
-                        && _parent.manager.touchpanelZ[TPNumber].UserInterface != null)
-                    {
-                        _parent.manager.touchpanelZ[TPNumber].UserInterface.UShortInput[1].UShortValue = args.Sig.UShortValue;
-                    }
+                    ushort displayNumber = (ushort)(args.Sig.Number - ControlSystem.VideoVolumeLevelJoinBase);
+                    // SIMPL ramps this while a volume button is held; follow the ramp so the
+                    // gauge moves during the press, not just on release.
+                    _parent.videoSystemControl.FollowAnalogRamp(args.Sig,
+                        level => _parent.videoSystemControl.PushDisplayVolumeLevel(displayNumber, level));
                 }
                 // Select a video source on a display. Moved here from videoEISC2 (0x8F) 2026-11-03.
                 else if (args.Sig.Number > ControlSystem.DisplaySourceJoinBase

@@ -128,23 +128,83 @@ namespace ACS_4Series_Template_V3
         // another subsystem. Same story for the level coming back: it shared the multiplexed
         // analog that also carries light-button and shade-column counts.
         //
-        // These joins are dedicated and panel-indexed, so nothing a user selects can unbind them.
-        // Each carries BOTH directions on the same join number (EISC input and output are separate
-        // signals), so mute out and mute state back share 400+TP.
+        // These joins are dedicated, so nothing a user selects can unbind them. Each carries BOTH
+        // directions on the same join number (EISC input and output are separate signals), so
+        // mute out and mute state back share one join.
         //
-        //   digital 200+TP   ->  volume up            (template -> SIMPL)
-        //   digital 300+TP   ->  volume down          (template -> SIMPL)
-        //   digital 400+TP   <-> mute out / mute state
-        //   analog  100+TP   <-  volume level         (SIMPL -> template)
+        // DISPLAY-indexed, one set per device (2026-11-05; they were panel-indexed and SIMPL
+        // decided TV vs receiver vs distributed audio from the 0x90 config flags). The template
+        // now makes that decision in ResolveVideoVolumeTarget and only sends to the device that
+        // is making the sound, so SIMPL just wires each join to a driver:
         //
-        // The template picks video vs music: RouteVolume sends here when the room's last selected
-        // subsystem is video, and to musicEISC1 (0x8B) when it is audio. SIMPL should not need the
-        // current-subsystem video/audio flags (below) to route volume any more - but 30 BPT's
-        // TP-INTERFACE-V1 was still seen gating video volume on them (2026-11-02).
-        public const ushort VideoVolumeUpJoinBase = 200;
-        public const ushort VideoVolumeDownJoinBase = 300;
-        public const ushort VideoMuteJoinBase = 400;
+        //   digital  200+display  ->  TV volume up             (template -> SIMPL)
+        //   digital  300+display  ->  TV volume down           (template -> SIMPL)
+        //   digital  400+display  <-> TV mute out / mute state
+        //   digital 1200+display  ->  AVR volume up            (template -> SIMPL)
+        //   digital 1300+display  ->  AVR volume down          (template -> SIMPL)
+        //   digital 1400+display  <-> AVR mute out / mute state
+        //   analog   100+display  <-  volume level, from the TV or the AVR - a display never has
+        //                             both, so SIMPL feeds whichever one this display uses
+        //
+        // Distributed audio has no joins here: it goes straight to the zone on musicEISC1 (0x8B).
+        public const ushort TvVolumeUpJoinBase = 200;
+        public const ushort TvVolumeDownJoinBase = 300;
+        public const ushort TvMuteJoinBase = 400;
+        public const ushort AvrVolumeUpJoinBase = 1200;
+        public const ushort AvrVolumeDownJoinBase = 1300;
+        public const ushort AvrMuteJoinBase = 1400;
         public const ushort VideoVolumeLevelJoinBase = 100;
+
+        public enum eVideoVolumeTarget { None, Tv, Avr, DistAudio }
+
+        /// <summary>
+        /// Which device makes the sound for a display, and so where its volume commands go.
+        /// The ONE place that decides it; the routing (RouteVolume) and both feedback paths
+        /// (VideoSigChange, SyncPanelToVideoVolume/Mute) all ask this.
+        ///
+        ///   VideoVolThroughDistAudio -> DistAudio, zone = GetVideoAudioID(roomNumber)
+        ///   HasReceiver              -> Avr
+        ///   anything else            -> Tv (no config scenario = TV speakers)
+        ///
+        /// Distributed audio is checked first, same order as RouteVideoVolumeCommand's IR gate.
+        /// roomNumber is the panel's room, not the display's AssignedToRoomNum: receiver displays
+        /// are assigned to placeholder rooms (88/89) that have no audio zone.
+        /// </summary>
+        public eVideoVolumeTarget ResolveVideoVolumeTarget(ushort displayNumber, ushort roomNumber, out ushort zone)
+        {
+            zone = 0;
+            if (displayNumber == 0 || !manager.VideoDisplayZ.ContainsKey(displayNumber)) return eVideoVolumeTarget.None;
+
+            ushort scenarioNum = manager.VideoDisplayZ[displayNumber].VidConfigurationScenario;
+            if (scenarioNum == 0 || !manager.VideoConfigScenarioZ.ContainsKey(scenarioNum)) return eVideoVolumeTarget.Tv;
+            var scenario = manager.VideoConfigScenarioZ[scenarioNum];
+
+            if (scenario.VideoVolThroughDistAudio)
+            {
+                zone = GetVideoAudioID(roomNumber);
+                return zone > 0 ? eVideoVolumeTarget.DistAudio : eVideoVolumeTarget.None;
+            }
+            if (scenario.HasReceiver) return eVideoVolumeTarget.Avr;
+            return eVideoVolumeTarget.Tv;
+        }
+
+        /// <summary>
+        /// The display whose receiver plays this room's MUSIC, or 0 when the music plays on its
+        /// zone as normal. In a music-through-receiver room the zone output feeds an AVR input, so
+        /// turning the zone up does nothing audible - the AVR is the volume control.
+        /// (SIMPL's ROOM_CONTROL used to make this detour itself, via the SWAMP crosspoint.)
+        /// </summary>
+        public ushort MusicReceiverDisplay(ushort roomNumber)
+        {
+            if (!manager.RoomZ.ContainsKey(roomNumber)) return 0;
+            ushort displayNumber = manager.RoomZ[roomNumber].CurrentDisplayNumber;
+            if (displayNumber == 0 || !manager.VideoDisplayZ.ContainsKey(displayNumber)) return 0;
+
+            ushort scenarioNum = manager.VideoDisplayZ[displayNumber].VidConfigurationScenario;
+            if (scenarioNum == 0 || !manager.VideoConfigScenarioZ.ContainsKey(scenarioNum)) return 0;
+            var scenario = manager.VideoConfigScenarioZ[scenarioNum];
+            return (scenario.HasReceiver && scenario.MusicThroughReceiver > 0) ? displayNumber : (ushort)0;
+        }
 
         // ─── Per-display source and per-panel subsystem (videoEISC1, IPID 0x8E) ────────────
         //
@@ -156,6 +216,9 @@ namespace ACS_4Series_Template_V3
         //   serial  200+out      ->  NVX stream address for video switcher output
         //   digital 1000+TP      ->  current subsystem is video
         //   digital 1100+TP      ->  current subsystem is audio
+        //                            (still sent, but SIMPL must NOT gate volume on these any
+        //                            more: the template only sends volume to the device that
+        //                            should get it, so re-deciding in SIMPL can only disagree)
         public const ushort DisplaySourceJoinBase = 400;
         public const ushort DisplayNameJoinBase = 0;
         public const ushort NvxStreamAddressJoinBase = 200;

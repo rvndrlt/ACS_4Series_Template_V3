@@ -790,8 +790,11 @@ namespace ACS_4Series_Template_V3.UI
         /// (room capability -> only-one-on -> room's sticky last selection).
         ///
         /// `active` carries the press/release edge for the ramps (Up/Down); Mute ignores it and
-        /// pulses. Joins are unchanged: music = musicEISC1 AudioID / +100 / +200 (mirrors 1007/1008);
-        /// video = subsystem EISC 154/155/156 + NVX IR.
+        /// pulses. Where each side goes (see ControlSystem.Video.cs for the join map):
+        ///   music  -> musicEISC1 zone AudioID / +100 / +200, or the display's AVR joins when the
+        ///             room's music plays through its receiver (MusicReceiverDisplay)
+        ///   video  -> whatever ResolveVideoVolumeTarget picks for the panel's display: the zone,
+        ///             the AVR joins, or the TV joins + NVX IR
         /// </summary>
         private void RouteVolume(eVolumeCommand cmd, bool active, string source)
         {
@@ -824,43 +827,119 @@ namespace ACS_4Series_Template_V3.UI
             // dropping the press. A volume button must never be a no-op.
             if (toAudio && !_parent.manager.RoomZ.ContainsKey(this.CurrentRoomNum)) { toAudio = false; }
 
-            if (cmd == eVolumeCommand.Mute)
-                CrestronConsole.PrintLine("[VolIR] TP-{0} MUTE routed to {1} (room={2} display={3})",
-                    this.Number, toAudio ? "AUDIO zone" : "VIDEO/display IR", this.CurrentRoomNum, this.CurrentDisplayNumber);
-
+            // Pick the device. upJoin/downJoin/muteJoin all live on `eisc`; irDisplay > 0 means the
+            // NVX IR to that display gets the command too (TV target only).
+            BasicTriList eisc = null;
+            ushort upJoin = 0, downJoin = 0, muteJoin = 0, irDisplay = 0;
+            string target;
             if (toAudio)
             {
+                ushort receiverDisplay = _parent.MusicReceiverDisplay(this.CurrentRoomNum);
                 ushort audioID = _parent.manager.RoomZ[this.CurrentRoomNum].AudioID;
-                if (cmd == eVolumeCommand.Mute)
+                if (receiverDisplay > 0)
                 {
-                    _parent.musicEISC1.BooleanInput[(ushort)(audioID + 200)].BoolValue = true;
-                    _parent.musicEISC1.BooleanInput[(ushort)(audioID + 200)].BoolValue = false;
+                    eisc = _parent.videoEISC1;
+                    upJoin = (ushort)(ControlSystem.AvrVolumeUpJoinBase + receiverDisplay);
+                    downJoin = (ushort)(ControlSystem.AvrVolumeDownJoinBase + receiverDisplay);
+                    muteJoin = (ushort)(ControlSystem.AvrMuteJoinBase + receiverDisplay);
+                    target = "AVR display " + receiverDisplay + " (music through receiver)";
                 }
-                else
+                else if (audioID > 0)
                 {
-                    ushort join = (ushort)(audioID + (cmd == eVolumeCommand.Up ? 0 : 100));
-                    _parent.musicEISC1.BooleanInput[join].BoolValue = active;
+                    eisc = _parent.musicEISC1;
+                    upJoin = audioID;
+                    downJoin = (ushort)(audioID + 100);
+                    muteJoin = (ushort)(audioID + 200);
+                    target = "music zone " + audioID;
                 }
+                else { target = "nothing (room has no audio zone)"; }
             }
             else
             {
-                // Dedicated video volume joins on videoEISC1 (0x8E), panel-indexed. NOT the old
-                // subsystem EISC 154/155/156, which SIMPL routed through the subsystem EquipID —
-                // selecting Climate or Lights rebound that slot and the volume went nowhere.
-                if (cmd == eVolumeCommand.Mute)
+                ushort display = this.CurrentDisplayNumber;
+                ushort zone;
+                switch (_parent.ResolveVideoVolumeTarget(display, this.CurrentRoomNum, out zone))
                 {
-                    _parent.videoEISC1.BooleanInput[(ushort)(ControlSystem.VideoMuteJoinBase + this.Number)].BoolValue = true;
-                    _parent.videoEISC1.BooleanInput[(ushort)(ControlSystem.VideoMuteJoinBase + this.Number)].BoolValue = false;
-                    _parent.videoSystemControl.RouteVideoVolumeCommand(this.CurrentDisplayNumber, "mute", true);
-                }
-                else
-                {
-                    bool up = cmd == eVolumeCommand.Up;
-                    ushort join = (ushort)((up ? ControlSystem.VideoVolumeUpJoinBase : ControlSystem.VideoVolumeDownJoinBase) + this.Number);
-                    _parent.videoEISC1.BooleanInput[join].BoolValue = active;
-                    _parent.videoSystemControl.RouteVideoVolumeCommand(this.CurrentDisplayNumber, up ? "volumeUp" : "volumeDown", active);
+                    case ControlSystem.eVideoVolumeTarget.DistAudio:
+                        eisc = _parent.musicEISC1;
+                        upJoin = zone;
+                        downJoin = (ushort)(zone + 100);
+                        muteJoin = (ushort)(zone + 200);
+                        target = "video zone " + zone + " (display " + display + ")";
+                        break;
+                    case ControlSystem.eVideoVolumeTarget.Avr:
+                        eisc = _parent.videoEISC1;
+                        upJoin = (ushort)(ControlSystem.AvrVolumeUpJoinBase + display);
+                        downJoin = (ushort)(ControlSystem.AvrVolumeDownJoinBase + display);
+                        muteJoin = (ushort)(ControlSystem.AvrMuteJoinBase + display);
+                        target = "AVR display " + display;
+                        break;
+                    case ControlSystem.eVideoVolumeTarget.Tv:
+                        eisc = _parent.videoEISC1;
+                        upJoin = (ushort)(ControlSystem.TvVolumeUpJoinBase + display);
+                        downJoin = (ushort)(ControlSystem.TvVolumeDownJoinBase + display);
+                        muteJoin = (ushort)(ControlSystem.TvMuteJoinBase + display);
+                        irDisplay = display;
+                        target = "TV display " + display;
+                        break;
+                    default:
+                        target = "nothing (display " + display + " unknown or its video zone is 0)";
+                        break;
                 }
             }
+
+            if (cmd == eVolumeCommand.Mute)
+                CrestronConsole.PrintLine("[VolIR] TP-{0} MUTE routed to {1} (room={2} display={3})",
+                    this.Number, target, this.CurrentRoomNum, this.CurrentDisplayNumber);
+
+            if (cmd == eVolumeCommand.Mute)
+            {
+                if (eisc == null) return;
+                eisc.BooleanInput[muteJoin].BoolValue = true;
+                eisc.BooleanInput[muteJoin].BoolValue = false;
+                if (irDisplay > 0) _parent.videoSystemControl.RouteVideoVolumeCommand(irDisplay, "mute", true);
+                return;
+            }
+
+            // A ramp is released on the join it was PRESSED on, not on whatever the target is by
+            // the time the button comes up: a source change or a display change mid-hold would
+            // otherwise leave the old device ramping forever. A new press also releases anything
+            // still held, which covers a lost release edge.
+            ReleaseHeldVolume();
+            if (!active) return;
+            if (eisc == null)
+            {
+                CrestronConsole.PrintLine("[VolIR] TP-{0} {1} dropped: routed to {2}", this.Number, cmd, target);
+                return;
+            }
+
+            bool up = cmd == eVolumeCommand.Up;
+            _heldVolumeEisc = eisc;
+            _heldVolumeJoin = up ? upJoin : downJoin;
+            _heldVolumeIrDisplay = irDisplay;
+            eisc.BooleanInput[_heldVolumeJoin].BoolValue = true;
+            if (irDisplay > 0) _parent.videoSystemControl.RouteVideoVolumeCommand(irDisplay, up ? "volumeUp" : "volumeDown", true);
+        }
+
+        // The ramp currently held by this panel (see RouteVolume). Join 0 = nothing held.
+        private BasicTriList _heldVolumeEisc;
+        private ushort _heldVolumeJoin;
+        private ushort _heldVolumeIrDisplay;
+
+        private void ReleaseHeldVolume()
+        {
+            if (_heldVolumeEisc != null && _heldVolumeJoin > 0)
+            {
+                _heldVolumeEisc.BooleanInput[_heldVolumeJoin].BoolValue = false;
+            }
+            if (_heldVolumeIrDisplay > 0)
+            {
+                // StopVolumeCommand ignores the key; any ramp key releases the hold.
+                _parent.videoSystemControl.RouteVideoVolumeCommand(_heldVolumeIrDisplay, "volumeUp", false);
+            }
+            _heldVolumeEisc = null;
+            _heldVolumeJoin = 0;
+            _heldVolumeIrDisplay = 0;
         }
 
         private void HandleHomeButton(ushort tpNumber)

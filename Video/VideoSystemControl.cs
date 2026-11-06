@@ -3,6 +3,7 @@ using ACS_4Series_Template_V3.DmReceiver;
 using ACS_4Series_Template_V3.UI;
 using Ch5_Sample_Contract.Subsystem;
 using Crestron.SimplSharp;
+using Crestron.SimplSharpPro;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -1034,6 +1035,132 @@ namespace ACS_4Series_Template_V3.Video
             {
                 if (!PanelFollowsDistAudioVideoZone(tp.Value, audioSwitcherOutputNum)) continue;
                 tp.Value.UserInterface.BooleanInput[156].BoolValue = muted;
+            }
+        }
+
+        // ─── Following an EISC ramp ─────────────────────────────────────────
+
+        private const int RAMP_POLL_MS = 50;
+        private readonly object _rampLock = new object();
+        private readonly Dictionary<Sig, CTimer> _rampFollowers = new Dictionary<Sig, CTimer>();
+
+        /// <summary>
+        /// Push an EISC analog to the panels, and keep pushing it while SIMPL is ramping it.
+        ///
+        /// A ramp started in SIMPL crosses the EISC as ONE message (start, target, time), not a
+        /// stream of values: SigChange fires once with Sig.IsRamping set and then not again until
+        /// the ramp stops, which is why a gauge fed only from SigChange sits still for the whole
+        /// press and jumps on release. Reading Sig.UShortValue mid-ramp returns where the ramp is
+        /// now, so poll it until IsRamping drops. Same idea as the zone-volume ramp timer in
+        /// MusicSigChange.ZoneVolumeChanged.
+        ///
+        /// Call on every SigChange for the join; a call for a sig already being followed
+        /// replaces that follower.
+        /// </summary>
+        public void FollowAnalogRamp(Sig sig, Action<ushort> push)
+        {
+            ushort last = sig.UShortValue;
+            push(last);
+
+            lock (_rampLock)
+            {
+                CTimer previous;
+                if (_rampFollowers.TryGetValue(sig, out previous))
+                {
+                    _rampFollowers.Remove(sig);
+                    previous.Stop();
+                    previous.Dispose();
+                }
+                if (!sig.IsRamping) return;
+
+                CTimer timer = null;
+                timer = new CTimer(o =>
+                {
+                    try
+                    {
+                        bool ramping = sig.IsRamping;
+                        ushort now = sig.UShortValue;
+                        if (now != last)
+                        {
+                            last = now;
+                            push(now);
+                        }
+                        if (!ramping) StopRampFollower(sig, timer);
+                    }
+                    catch (Exception ex)
+                    {
+                        ErrorLog.Error("FollowAnalogRamp join {0}: {1}", sig.Number, ex.Message);
+                        StopRampFollower(sig, timer);
+                    }
+                }, null, RAMP_POLL_MS, RAMP_POLL_MS);
+                _rampFollowers[sig] = timer;
+            }
+        }
+
+        private void StopRampFollower(Sig sig, CTimer timer)
+        {
+            if (timer == null) return;
+            lock (_rampLock)
+            {
+                CTimer current;
+                if (_rampFollowers.TryGetValue(sig, out current) && current == timer)
+                    _rampFollowers.Remove(sig);
+            }
+            timer.Stop();
+            timer.Dispose();
+        }
+
+        /// <summary>
+        /// A display's TV or AVR volume level arrived from SIMPL (videoEISC1 analog 100+display).
+        /// Drives the video gauge (analog 1) on every panel looking at that display whose volume
+        /// actually goes to the TV or AVR - distributed-audio displays take their level from the
+        /// zone instead (PushDistAudioVideoVolume). Also drives the MUSIC gauge (analog 2) for
+        /// rooms whose music plays through this display's receiver, because there the AVR is the
+        /// music volume too.
+        /// </summary>
+        public void PushDisplayVolumeLevel(ushort displayNumber, ushort level)
+        {
+            foreach (var room in _parent.manager.RoomZ.Values)
+            {
+                if (_parent.MusicReceiverDisplay(room.Number) == displayNumber) room.MusicVolume = level;
+            }
+            foreach (var tp in _parent.manager.touchpanelZ.Values)
+            {
+                if (tp == null || tp.UserInterface == null) continue;
+                if (tp.CurrentDisplayNumber == displayNumber)
+                {
+                    ushort zone;
+                    var target = _parent.ResolveVideoVolumeTarget(displayNumber, tp.CurrentRoomNum, out zone);
+                    if (target == ControlSystem.eVideoVolumeTarget.Tv || target == ControlSystem.eVideoVolumeTarget.Avr)
+                        tp.UserInterface.UShortInput[1].UShortValue = level;
+                }
+                if (_parent.MusicReceiverDisplay(tp.CurrentRoomNum) == displayNumber)
+                    tp.UserInterface.UShortInput[2].UShortValue = level;
+            }
+        }
+
+        /// <summary>
+        /// A display's TV mute state (digital 400+display) or AVR mute state (digital
+        /// 1400+display) arrived from SIMPL. Drives the video mute feedback (digital 156) on
+        /// panels looking at that display, but only from the device that display's volume goes
+        /// to, so a TV that reports mute behind a receiver cannot fight the AVR's state. The AVR
+        /// state also drives the audio mute feedback (digital 1009) for music-through-receiver
+        /// rooms.
+        /// </summary>
+        public void PushDisplayMute(ushort displayNumber, bool muted, bool fromAvr)
+        {
+            var source = fromAvr ? ControlSystem.eVideoVolumeTarget.Avr : ControlSystem.eVideoVolumeTarget.Tv;
+            foreach (var tp in _parent.manager.touchpanelZ.Values)
+            {
+                if (tp == null || tp.UserInterface == null) continue;
+                if (tp.CurrentDisplayNumber == displayNumber)
+                {
+                    ushort zone;
+                    if (_parent.ResolveVideoVolumeTarget(displayNumber, tp.CurrentRoomNum, out zone) == source)
+                        tp.UserInterface.BooleanInput[156].BoolValue = muted;
+                }
+                if (fromAvr && _parent.MusicReceiverDisplay(tp.CurrentRoomNum) == displayNumber)
+                    tp.UserInterface.BooleanInput[1009].BoolValue = muted;
             }
         }
 

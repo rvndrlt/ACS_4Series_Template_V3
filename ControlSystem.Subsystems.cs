@@ -618,9 +618,9 @@ namespace ACS_4Series_Template_V3
         /// until the next ramp. Call this on arrival to sync it. No-op when the room's volume
         /// target is audio (analog 1 is not video volume then).
         ///
-        /// The level comes from ONE OF TWO places depending on the room's video config scenario:
-        ///   VideoVolThroughDistAudio -> musicEISC1 (0x8B) analog 0+audioID, indexed by GetVideoAudioID
-        ///   everything else          -> videoEISC1 (0x8E), dedicated analog 100+TP
+        /// The level comes from wherever ResolveVideoVolumeTarget sends the panel's display:
+        ///   DistAudio -> musicEISC1 (0x8B) analog 0+zone
+        ///   Tv / Avr  -> videoEISC1 (0x8E) analog 100+display (SIMPL feeds whichever one it is)
         /// Reading the wrong one is how the gauge ends up at 0.
         ///
         /// Applies to HTML panels too: analog 1 is a raw join, not a contract signal.
@@ -634,25 +634,21 @@ namespace ACS_4Series_Template_V3
                 if (tp.UserInterface == null) return;
                 if (ResolveVolumeTargetIsAudio(TPNumber)) return;
 
-                ushort roomNum = tp.CurrentRoomNum;
-                if (!manager.RoomZ.ContainsKey(roomNum)) return;
-
-                // Distributed-audio path: the level lives on musicEISC1 keyed by audio switcher
-                // output, not on the dedicated video join. See PushDistAudioVideoVolume.
-                ushort vidConfigScenario = manager.RoomZ[roomNum].ConfigurationScenario;
-                if (vidConfigScenario > 0
-                    && manager.VideoConfigScenarioZ.ContainsKey(vidConfigScenario)
-                    && manager.VideoConfigScenarioZ[vidConfigScenario].VideoVolThroughDistAudio)
+                ushort display = tp.CurrentDisplayNumber;
+                ushort zone;
+                switch (ResolveVideoVolumeTarget(display, tp.CurrentRoomNum, out zone))
                 {
-                    ushort videoAudioID = GetVideoAudioID(roomNum);
-                    if (videoAudioID == 0 || musicEISC1 == null) return;
-                    tp.UserInterface.UShortInput[1].UShortValue = musicEISC1.UShortOutput[videoAudioID].UShortValue;
-                    return;
+                    case eVideoVolumeTarget.DistAudio:
+                        if (musicEISC1 == null) return;
+                        tp.UserInterface.UShortInput[1].UShortValue = musicEISC1.UShortOutput[zone].UShortValue;
+                        break;
+                    case eVideoVolumeTarget.Tv:
+                    case eVideoVolumeTarget.Avr:
+                        if (videoEISC1 == null) return;
+                        tp.UserInterface.UShortInput[1].UShortValue =
+                            videoEISC1.UShortOutput[(ushort)(VideoVolumeLevelJoinBase + display)].UShortValue;
+                        break;
                 }
-
-                if (videoEISC1 == null) return;
-                tp.UserInterface.UShortInput[1].UShortValue =
-                    videoEISC1.UShortOutput[(ushort)(VideoVolumeLevelJoinBase + TPNumber)].UShortValue;
             }
             catch (Exception ex)
             {
@@ -663,8 +659,9 @@ namespace ACS_4Series_Template_V3
         /// <summary>
         /// Re-pull the current video MUTE state into panel digital 156. Digital counterpart of
         /// SyncPanelToVideoVolume, and it picks its source the same way:
-        ///   VideoVolThroughDistAudio -> musicEISC1 digital GetVideoAudioID + 200 (zone mute)
-        ///   everything else          -> videoEISC1 (0x8E), dedicated digital 400+TP
+        ///   DistAudio -> musicEISC1 digital 200+zone (zone mute)
+        ///   Tv        -> videoEISC1 (0x8E) digital 400+display
+        ///   Avr       -> videoEISC1 (0x8E) digital 1400+display
         ///
         /// Unlike the volume sync this is NOT gated on the room's volume target: the mute
         /// indicator on the video page should read correctly whether or not the volume buttons
@@ -678,24 +675,26 @@ namespace ACS_4Series_Template_V3
                 var tp = manager.touchpanelZ[TPNumber];
                 if (tp.UserInterface == null) return;
 
-                ushort roomNum = tp.CurrentRoomNum;
-                if (!manager.RoomZ.ContainsKey(roomNum)) return;
-
-                ushort vidConfigScenario = manager.RoomZ[roomNum].ConfigurationScenario;
-                if (vidConfigScenario > 0
-                    && manager.VideoConfigScenarioZ.ContainsKey(vidConfigScenario)
-                    && manager.VideoConfigScenarioZ[vidConfigScenario].VideoVolThroughDistAudio)
+                ushort display = tp.CurrentDisplayNumber;
+                ushort zone;
+                switch (ResolveVideoVolumeTarget(display, tp.CurrentRoomNum, out zone))
                 {
-                    ushort videoAudioID = GetVideoAudioID(roomNum);
-                    if (videoAudioID == 0 || musicEISC1 == null) return;
-                    tp.UserInterface.BooleanInput[156].BoolValue =
-                        musicEISC1.BooleanOutput[(ushort)(videoAudioID + 200)].BoolValue;
-                    return;
+                    case eVideoVolumeTarget.DistAudio:
+                        if (musicEISC1 == null) return;
+                        tp.UserInterface.BooleanInput[156].BoolValue =
+                            musicEISC1.BooleanOutput[(ushort)(zone + 200)].BoolValue;
+                        break;
+                    case eVideoVolumeTarget.Tv:
+                        if (videoEISC1 == null) return;
+                        tp.UserInterface.BooleanInput[156].BoolValue =
+                            videoEISC1.BooleanOutput[(ushort)(TvMuteJoinBase + display)].BoolValue;
+                        break;
+                    case eVideoVolumeTarget.Avr:
+                        if (videoEISC1 == null) return;
+                        tp.UserInterface.BooleanInput[156].BoolValue =
+                            videoEISC1.BooleanOutput[(ushort)(AvrMuteJoinBase + display)].BoolValue;
+                        break;
                 }
-
-                if (videoEISC1 == null) return;
-                tp.UserInterface.BooleanInput[156].BoolValue =
-                    videoEISC1.BooleanOutput[(ushort)(VideoMuteJoinBase + TPNumber)].BoolValue;
             }
             catch (Exception ex)
             {

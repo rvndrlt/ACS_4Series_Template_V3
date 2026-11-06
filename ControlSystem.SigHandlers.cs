@@ -122,7 +122,7 @@ namespace ACS_4Series_Template_V3
                     //
                     // Video volume USED to share it too, which is why this needed a "who is
                     // claiming the join" guard. It no longer does: the level arrives on its own
-                    // dedicated join, videoEISC1 analog 100+TP (see ControlSystem.Video.cs), so
+                    // dedicated join, videoEISC1 analog 100+display (see ControlSystem.Video.cs), so
                     // nothing here writes panel analog 1 any more.
                     bool tpIsLights = manager.touchpanelZ[TPNumber].CurrentSubsystemIsLights;
                     bool tpIsShades = manager.touchpanelZ[TPNumber].CurrentSubsystemIsShades;

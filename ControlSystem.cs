@@ -1457,6 +1457,10 @@ namespace ACS_4Series_Template_V3
                         roomNumber = manager.VideoDisplayZ[i].AssignedToRoomNum;
 
                         //BOOLEANS
+                        //Informational for SIMPL since 2026-11-05: the template picks the volume device
+                        //itself (ResolveVideoVolumeTarget) and sends to the TV / AVR / zone joins, so SIMPL
+                        //no longer needs the receiver / feedback / dist-audio / send-to-speakers flags to
+                        //route volume. Still sent so ROOM_CONTROL logic that reads them keeps working.
                         videoEISC3.BooleanInput[i].BoolValue = manager.VideoConfigScenarioZ[vidConfigNum].HasReceiver;
                         //CrestronConsole.PrintLine("Room#{0} hasRec={1} vidconfignum{2}", i, manager.VideoConfigScenarioZ[vidConfigNum].HasReceiver, vidConfigNum);
                         videoEISC3.BooleanInput[(ushort)(i + 100)].BoolValue = manager.VideoConfigScenarioZ[vidConfigNum].ReceiverHasVolFB;

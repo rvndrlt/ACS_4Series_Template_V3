@@ -213,6 +213,21 @@ namespace ACS_4Series_Template_V3.Music
         {
             ushort audioID = (ushort)args.Sig.Number;
             ushort roomNumber = 0;
+
+            //In a music-through-receiver room the zone only feeds an AVR input, so the zone level
+            //is not what the room hears: the music gauge follows the AVR instead
+            //(VideoSystemControl.PushDisplayVolumeLevel). Letting this through would make the
+            //gauge jump between the two levels.
+            foreach (var room in _parent.manager.RoomZ)
+            {
+                if (room.Value.AudioID == audioID && _parent.MusicReceiverDisplay(room.Value.Number) > 0)
+                {
+                    _parent.videoSystemControl.FollowAnalogRamp(args.Sig,
+                        level => _parent.videoSystemControl.PushDistAudioVideoVolume(audioID, level));
+                    return;
+                }
+            }
+
             //find the room that corresponds to the audioID
             foreach (var room in _parent.manager.RoomZ)
             {
@@ -315,7 +330,13 @@ namespace ACS_4Series_Template_V3.Music
             //volume level from this same EISC. Feed the video gauge (analog 1) as well — the
             //loop above only drives analog 2 (music) and only matches room.AudioID, so a
             //dedicated TV zone (VideoAudioID > 0) never matched at all.
-            _parent.videoSystemControl.PushDistAudioVideoVolume(audioID, args.Sig.UShortValue);
+            //A zone no room owns as its AudioID (a dedicated TV zone) gets no music ramp timer
+            //above, so follow the ramp here or its video gauge only moves on release.
+            if (roomNumber > 0)
+                _parent.videoSystemControl.PushDistAudioVideoVolume(audioID, args.Sig.UShortValue);
+            else
+                _parent.videoSystemControl.FollowAnalogRamp(args.Sig,
+                    level => _parent.videoSystemControl.PushDistAudioVideoVolume(audioID, level));
         }
     }
 }
