@@ -126,6 +126,36 @@ namespace ACS_4Series_Template_V3
             }
         }
 
+        /// <summary>
+        /// What the shades link is carrying for the Shades buttons' status text.
+        /// "shadestatus log on|off" prints each room summary as it arrives.
+        /// </summary>
+        public void ShadeStatusCommand(string parms)
+        {
+            if (shadesScenario2Control == null)
+            {
+                CrestronConsole.PrintLine("shades scenario 2 is not configured");
+                return;
+            }
+            foreach (string line in shadesScenario2Control.Describe(parms).Split('\n'))
+                CrestronConsole.PrintLine("{0}", line.TrimEnd('\r'));
+        }
+
+        /// <summary>
+        /// Run a console command in the Lutron lighting program, whose own commands only register
+        /// when it is in slot 1. Relayed over the shades EISC; "lutron help" lists them.
+        /// </summary>
+        public void LutronRelayCommand(string parms)
+        {
+            if (shadesScenario2Control == null)
+            {
+                CrestronConsole.PrintLine("shades scenario 2 is not configured - the relay rides the shades EISC");
+                return;
+            }
+            CrestronConsole.PrintLine("{0}", shadesScenario2Control.SendRemoteCommand(
+                string.IsNullOrEmpty(parms) ? "help" : parms));
+        }
+
         public void ReportHVAC(string parms)
         {
             foreach (var rm in manager.RoomZ)

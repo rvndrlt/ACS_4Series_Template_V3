@@ -37,6 +37,23 @@ namespace ACS_4Series_Template_V3.Diagnostics
         public const ushort CommandJoin = 1559;  // serial C#→HTML
         public const ushort TraceJoin = 1571;    // serial HTML→C# (tapTrace.js) — see TapTrace
         public const ushort BootJoin = 1572;     // serial HTML→C# (bootTimeline.js) — see LogBoot
+        public const ushort ImageJoin = 1573;    // serial HTML→C# (roomListWithFloors.js) — [IMG] image-load log, see docs/RoomImagesTroubleshooting.md
+
+        /// <summary>
+        /// [IMG] console lines are off by default; 'imglog on' turns them on until the next
+        /// program restart. The page always reports on 1573. This only gates printing.
+        /// </summary>
+        public static bool ImageLogEnabled;
+
+        /// <summary>Console: imglog on|off (no argument shows the current state).</summary>
+        public static void ImageLogCommand(string parms)
+        {
+            string p = (parms ?? "").Trim().ToLower();
+            if (p == "on") ImageLogEnabled = true;
+            else if (p == "off") ImageLogEnabled = false;
+            else if (p.Length > 0) { CrestronConsole.ConsoleCommandResponse("Usage: imglog on|off\r\n"); return; }
+            CrestronConsole.ConsoleCommandResponse("[IMG] room image logging is {0}\r\n", ImageLogEnabled ? "ON" : "OFF");
+        }
 
         private const string Tag = "[PANELMEM]";
 

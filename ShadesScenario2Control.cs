@@ -858,6 +858,142 @@ namespace ACS_4Series_Template_V3
         /// <summary>Some shade room's summary changed. Room buttons re-read their text on this.</summary>
         public event Action ShadeStatusChanged;
 
+        // For "shadestatus": live summary traffic from the lighting program (not the link-up re-read).
+        private int summaryArrivals;
+        private DateTime lastSummaryArrival;
+        private bool summaryLogging;
+        private int statusHandlerFailures;
+
+        // Serial 1000 from the lighting program, one line per shade event. On by default:
+        // "shadestatus events off" silences it.
+        private const uint S_SHADE_EVENT = 1000;
+        private bool shadeEvents = true;
+
+        // ─── Diagnostics ───────────────────────────────────────────────────
+
+        /// <summary>
+        /// Console "shadestatus": the shades link, what the lighting program has sent on the
+        /// room summary serials, and the text each room's Shades button gets from it.
+        /// "shadestatus log on|off" prints every summary as it arrives.
+        /// </summary>
+        public string Describe(string args)
+        {
+            string arg = (args ?? "").Trim().ToLower();
+            if (arg == "log on" || arg == "log off")
+            {
+                summaryLogging = arg == "log on";
+                return "summary logging " + (summaryLogging ? "ON" : "off");
+            }
+            if (arg == "events on" || arg == "events off")
+            {
+                shadeEvents = arg == "events on";
+                return "shade events from the lighting program " + (shadeEvents ? "ON" : "off");
+            }
+
+            var sb = new System.Text.StringBuilder();
+            for (int b = 0; b < eiscs.Length; b++)
+            {
+                var e = eiscs[b];
+                sb.AppendLine(e == null
+                    ? string.Format("bank {0}: not registered", b)
+                    : string.Format("bank {0}: IPID 0x{1:X2} {2}", b, e.ID, e.IsOnline ? "ONLINE" : "offline"));
+            }
+            if (eiscs.Length == 0) sb.AppendLine("shades EISC: not registered");
+
+            sb.AppendLine(string.Format("summaries received live: {0}, last {1}; summary logging {2}",
+                summaryArrivals,
+                lastSummaryArrival == DateTime.MinValue ? "never" : lastSummaryArrival.ToString("MM-dd HH:mm:ss"),
+                summaryLogging ? "ON" : "off"));
+
+            var bank0 = shadesEISC;
+            int filled = 0;
+            for (uint join = S_ROOM_SUMMARY_BASE; join < S_ROOM_SUMMARY_BASE + MAX_SUMMARY_ROOMS; join++)
+            {
+                string raw = bank0 != null ? bank0.StringOutput[join].StringValue : null;
+                if (string.IsNullOrEmpty(raw)) continue;
+                filled++;
+                ShadeRoomSummary parsed = ParseSummary(raw);
+                sb.AppendLine(string.Format("  s{0} \"{1}\" -> {2}", join, raw,
+                    parsed == null ? "UNPARSEABLE" : "\"" + RoomStatusText(parsed) + "\""));
+            }
+            sb.AppendLine(string.Format("{0} of {1} summary serials hold a value", filled, MAX_SUMMARY_ROOMS));
+
+            sb.AppendLine("rooms with a ShadesID:");
+            foreach (var room in cs.manager.RoomZ.Values.Where(r => r.ShadesID > 0).OrderBy(r => r.Number))
+            {
+                sb.AppendLine(string.Format("  room {0} {1} [shadesID {2}]: \"{3}\"",
+                    room.Number, room.Name, room.ShadesID, RoomShadeStatus(room.ShadesID)));
+            }
+            sb.AppendLine(string.Format("whole house: \"{0}\"", WholeHouseShadeStatus()));
+
+            var subscribers = ShadeStatusChanged;
+            sb.AppendLine(string.Format("status subscribers (panel buttons listening): {0}; subscriber failures: {1}",
+                subscribers == null ? 0 : subscribers.GetInvocationList().Length, statusHandlerFailures));
+            foreach (var kv in cs.manager.touchpanelZ.OrderBy(k => k.Key))
+            {
+                var tp = kv.Value;
+                if (tp == null) continue;
+                ushort shadesID = cs.manager.RoomZ.ContainsKey(tp.CurrentRoomNum) ? cs.manager.RoomZ[tp.CurrentRoomNum].ShadesID : (ushort)0;
+                sb.AppendLine(string.Format("  TP-{0} {1}{2}: room {3}, page {4}{5}",
+                    kv.Key, tp.Type, tp.HTML_UI ? " (HTML)" : "", tp.CurrentRoomNum, tp.CurrentPageNumber,
+                    shadesID > 0 ? ", room shadesID " + shadesID : ""));
+            }
+            return sb.ToString();
+        }
+
+        // Console commands relayed to the lighting program, whose own console commands do not
+        // register outside slot 1. Must match RunRemoteCommand in LutronLighting4Series:
+        //   in (ours)    901      "seq|command args"
+        //   out (theirs) 902-999  reply chunks, then 901 = "seq|chunk count"
+        private const uint S_REMOTE_COMMAND = 901;
+        private const uint S_REMOTE_REPLY_BASE = 902;
+        private const int REMOTE_REPLY_CHUNKS = 98;
+        private const int REMOTE_TIMEOUT_MS = 5000;
+        private int remoteSeq;
+        private int remotePendingSeq;
+        private CTimer remoteTimeout;
+
+        /// <summary>Console "lutron &lt;command&gt;": forward to the lighting program; the reply prints when it lands.</summary>
+        public string SendRemoteCommand(string command)
+        {
+            var eisc = shadesEISC;
+            if (eisc == null) return "shades EISC not registered";
+            if (!eisc.IsOnline) return string.Format("shades EISC 0x{0:X2} is offline - the lighting program is not connected", eisc.ID);
+
+            int seq = ++remoteSeq;
+            remotePendingSeq = seq;
+            if (remoteTimeout != null) { remoteTimeout.Stop(); remoteTimeout.Dispose(); }
+            remoteTimeout = new CTimer(o =>
+            {
+                if (remotePendingSeq == seq)
+                    CrestronConsole.PrintLine("lutron: no reply in {0}s (lighting program build without the relay?)",
+                        REMOTE_TIMEOUT_MS / 1000);
+            }, REMOTE_TIMEOUT_MS);
+
+            eisc.StringInput[S_REMOTE_COMMAND].StringValue = seq + "|" + (command ?? "").Trim();
+            return string.Format("lutron: sent \"{0}\" over 0x{1:X2}, waiting for the reply...", (command ?? "").Trim(), eisc.ID);
+        }
+
+        private void HandleRemoteReply(GenericBase device, string value)
+        {
+            var eisc = device as ThreeSeriesTcpIpEthernetIntersystemCommunications;
+            if (eisc == null || string.IsNullOrEmpty(value)) return;
+            string[] parts = value.Split('|');
+            int seq, chunks;
+            if (parts.Length != 2 || !int.TryParse(parts[0], out seq) || !int.TryParse(parts[1], out chunks)) return;
+            if (seq != remotePendingSeq) return;   // a stale reply re-sent on link-up
+            remotePendingSeq = 0;
+
+            var text = new System.Text.StringBuilder();
+            for (int i = 0; i < chunks && i < REMOTE_REPLY_CHUNKS; i++)
+                text.Append(eisc.StringOutput[S_REMOTE_REPLY_BASE + (uint)i].StringValue);
+
+            CrestronConsole.PrintLine("---- lighting program reply ----");
+            foreach (string line in text.ToString().Split('\n'))
+                CrestronConsole.PrintLine("{0}", line.TrimEnd('\r'));
+            CrestronConsole.PrintLine("--------------------------------");
+        }
+
         private void HandleRoomSummary(uint join, string value)
         {
             lock (summaryLock)
@@ -873,10 +1009,41 @@ namespace ACS_4Series_Template_V3
                 else summaries.Remove(join);
             }
 
-            foreach (var kv in cs.manager.touchpanelZ) PushWholeHouseShadeStatus(kv.Key);
+            // Each panel and each subscriber on its own: an exception used to end the loop, and a
+            // multicast invoke stops at the first handler that throws, so one bad panel left every
+            // panel after it showing stale text.
+            foreach (var kv in cs.manager.touchpanelZ)
+            {
+                try { PushWholeHouseShadeStatus(kv.Key); }
+                catch (Exception e)
+                {
+                    ErrorLog.Error("ShadesS2: whole-house status to TP-{0} failed: {1}", kv.Key, e.Message);
+                }
+            }
+
             var changed = ShadeStatusChanged;
-            if (changed != null) changed();
+            if (changed == null)
+            {
+                if (summaryLogging) CrestronConsole.PrintLine("ShadesS2: s{0} changed, no panel is subscribed", join);
+                return;
+            }
+            var handlers = changed.GetInvocationList();
+            if (summaryLogging)
+                CrestronConsole.PrintLine("ShadesS2: s{0} changed -> {1} subscriber(s)", join, handlers.Length);
+            foreach (Action handler in handlers)
+            {
+                try { handler(); }
+                catch (Exception e)
+                {
+                    statusHandlerFailures++;
+                    ErrorLog.Error("ShadesS2: status subscriber failed: {0}", e.Message);
+                    if (summaryLogging) CrestronConsole.PrintLine("ShadesS2: status subscriber FAILED: {0}", e);
+                }
+            }
         }
+
+        /// <summary>True while "shadestatus log on" is set; the panels' status subscribers log too.</summary>
+        public bool SummaryLogging { get { return summaryLogging; } }
 
         /// <summary>
         /// The link came up, which is what this program sees after its own load. The lighting
@@ -1311,8 +1478,30 @@ namespace ACS_4Series_Template_V3
                 return;
             }
 
+            if (sigNumber == S_REMOTE_COMMAND)
+            {
+                HandleRemoteReply(device, value);
+                return;
+            }
+
+            // Shade event feed from the lighting program: commands, Lutron's answers, level
+            // reports. "seq|text"; the number only makes repeats go out.
+            if (sigNumber == S_SHADE_EVENT)
+            {
+                if (shadeEvents && !string.IsNullOrEmpty(value))
+                {
+                    int bar = value.IndexOf('|');
+                    CrestronConsole.PrintLine("LUTRON SHADE: {0}", bar >= 0 ? value.Substring(bar + 1) : value);
+                }
+                return;
+            }
+
             if (sigNumber >= S_ROOM_SUMMARY_BASE && sigNumber < S_ROOM_SUMMARY_BASE + MAX_SUMMARY_ROOMS)
             {
+                summaryArrivals++;
+                lastSummaryArrival = DateTime.Now;
+                if (summaryLogging)
+                    CrestronConsole.PrintLine("ShadesS2: s{0} from lighting = \"{1}\"", sigNumber, value);
                 HandleRoomSummary(sigNumber, value);
                 return;
             }

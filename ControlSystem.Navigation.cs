@@ -626,9 +626,7 @@ namespace ACS_4Series_Template_V3
                 {
                     if (manager.touchpanelZ[TPNumber].HTML_UI)
                     {
-                        imagePath = (manager.touchpanelZ[TPNumber].IsConnectedRemotely)
-                            ? string.Format("https://{0}:{1}/{2}", manager.ProjectInfoZ[0].DDNSAdress ?? "", httpsPort ?? "", imageUrl)
-                            : string.Format("http://{0}:{1}/{2}", IPaddress ?? "", httpPort ?? "", imageUrl);
+                        imagePath = HtmlRoomImagePath(TPNumber, imageUrl);
                         //CrestronConsole.PrintLine("TP-{0} UpdateRoomListNameAndImage HTML imagePath: {1}", TPNumber, imagePath);
                     }
                     else
@@ -658,6 +656,25 @@ namespace ACS_4Series_Template_V3
             }
         }
 
+        /// <summary>
+        /// Room image URL for HTML panels (room list and Favorites).
+        ///   local  -> http://LAN-IP:httpPort/file
+        ///   remote -> https://DDNS:httpsPort/file (the page also tries http://DDNS:8080 and :80)
+        /// Proven 11-16-26 at 1527 Pontius with [IMG] logging from Crestron One on an iPhone:
+        /// the page runs from file:// so plain http is allowed, and the app refuses every https
+        /// image (the processor's self-signed cert), local or remote. Remote images only ever
+        /// loaded through the http :8080 fallback. Favorites used https://LAN-IP and so never
+        /// loaded locally. Do not "upgrade" local to https or DDNS - both were tried and fail.
+        /// Locally Crestron One rewrites this URL to ch5-img-auth:// before the page sees it;
+        /// the page JS must accept that. Full write-up: docs/RoomImagesTroubleshooting.md
+        /// </summary>
+        private string HtmlRoomImagePath(ushort TPNumber, string imageUrl)
+        {
+            return manager.touchpanelZ[TPNumber].IsConnectedRemotely
+                ? string.Format("https://{0}:{1}/{2}", manager.ProjectInfoZ[0].DDNSAdress ?? "", httpsPort ?? "", imageUrl)
+                : string.Format("http://{0}:{1}/{2}", IPaddress ?? "", httpPort ?? "", imageUrl);
+        }
+
         public void UpdateFavoritesRoomList(ushort TPNumber)
         {
             for (ushort i = 0; i < FavoriteRooms.Count; i++)
@@ -671,9 +688,7 @@ namespace ACS_4Series_Template_V3
                 {
                     if (manager.touchpanelZ[TPNumber].HTML_UI)
                     {
-                        imagePath = (manager.touchpanelZ[TPNumber].IsConnectedRemotely)
-                            ? string.Format("https://{0}:{1}/{2}", manager.ProjectInfoZ[0].DDNSAdress ?? "", httpsPort ?? "", imageUrl)
-                            : string.Format("https://{0}:{1}/{2}", IPaddress ?? "", httpsPort ?? "", imageUrl);
+                        imagePath = HtmlRoomImagePath(TPNumber, imageUrl);
                     }
                     else
                     {

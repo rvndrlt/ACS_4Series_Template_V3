@@ -132,6 +132,15 @@ namespace ACS_4Series_Template_V3.UI
                     return;
                 }
 
+                // Room image load results (raw serial 1573) — [IMG] lines, printed only after
+                // 'imglog on'. Kept for diagnosis: see docs/RoomImagesTroubleshooting.md.
+                if (args.Sig.Number == Diagnostics.PanelHealth.ImageJoin && this.HTML_UI)
+                {
+                    if (Diagnostics.PanelHealth.ImageLogEnabled)
+                        CrestronConsole.PrintLine("[IMG] TP-{0} remote={1} {2}", this.Number, this.IsConnectedRemotely, args.Sig.StringValue);
+                    return;
+                }
+
                 // Doorbell chime report (raw serial 1557) from HTML panels.
                 if (args.Sig.Number == Cameras.CameraManager.ChimeReportJoin && this.HTML_UI
                     && _parent.cameraManager != null)

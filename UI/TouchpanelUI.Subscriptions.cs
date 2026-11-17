@@ -318,13 +318,26 @@ namespace ACS_4Series_Template_V3.UI
             }
 
             SetSubsystemStatus(index, shades.RoomShadeStatus(room.ShadesID));
+            if (shades.SummaryLogging)
+                CrestronConsole.PrintLine("ShadesS2: TP-{0} subscribed, room {1} button {2}: \"{3}\"",
+                    this.Number, expectedRoomNumber, index, shades.RoomShadeStatus(room.ShadesID));
 
             Action subscription = () =>
             {
                 // Only update if this is still for our current room
                 if (this.CurrentRoomNum == expectedRoomNumber)
                 {
-                    SetSubsystemStatus(index, shades.RoomShadeStatus(room.ShadesID));
+                    string status = shades.RoomShadeStatus(room.ShadesID);
+                    if (shades.SummaryLogging)
+                        CrestronConsole.PrintLine("ShadesS2: TP-{0} room {1} button {2} <- \"{3}\"{4}",
+                            this.Number, expectedRoomNumber, index, status,
+                            !this.HTML_UI && this.Type.ToUpper().Contains("TSR") ? " (TSR, not written)" : "");
+                    SetSubsystemStatus(index, status);
+                }
+                else if (shades.SummaryLogging)
+                {
+                    CrestronConsole.PrintLine("ShadesS2: TP-{0} skipped - subscribed for room {1}, now on room {2}",
+                        this.Number, expectedRoomNumber, this.CurrentRoomNum);
                 }
             };
             shades.ShadeStatusChanged += subscription;
@@ -367,7 +380,7 @@ namespace ACS_4Series_Template_V3.UI
                 return;
             }
 
-            ClearCurrentRoomSubscriptions();
+            ClearRoomListSubscriptions();
 
             // Clear all room button status text first
             if (this.HTML_UI)
@@ -449,7 +462,7 @@ namespace ACS_4Series_Template_V3.UI
                 return;
             }
 
-            ClearCurrentRoomSubscriptions();
+            ClearRoomListSubscriptions();
 
             // Clear all room button status text first
             if (this.HTML_UI)
@@ -593,15 +606,25 @@ namespace ACS_4Series_Template_V3.UI
 
 
 
-        public void ClearCurrentRoomSubscriptions()
+        // The room list and the whole-house list each clear only themselves. They used to share
+        // one routine that cleared both, so opening the room list also dropped the whole-house
+        // list's live subscriptions and blanked all 30 of its statuses (seen 2026-11-06: TP-5's
+        // whole-house Shades list read "" for every room), and opening the whole-house list
+        // stopped the room list's status updates.
+
+        /// <summary>Drop the per-floor / favorites room list's status subscriptions.</summary>
+        public void ClearRoomListSubscriptions()
+        {
+            ClearScope("roomList");
+        }
+
+        /// <summary>Drop the whole-house list's status subscriptions and blank its statuses.</summary>
+        public void ClearWholeHouseSubscriptions()
         {
             try
             {
-                // Both the per-floor room list and the whole-house list record their subscriptions
-                // in the scope tracker; clear both. Each recorded inverse removes exactly the event
-                // it subscribed (including ShadeStatusChanged, which the old hand-written cleanup
-                // forgot), so nothing is orphaned.
-                ClearScope("roomList");
+                // Each recorded inverse removes exactly the event it subscribed (including
+                // ShadeStatusChanged, which the old hand-written cleanup forgot).
                 ClearScope("wholeHouse");
 
                 for (ushort i = 0; i < 30; i++)
@@ -618,7 +641,7 @@ namespace ACS_4Series_Template_V3.UI
             }
             catch (Exception ex)
             {
-                CrestronConsole.PrintLine("Error in ClearCurrentRoomSubscriptions: {0}", ex.Message);
+                CrestronConsole.PrintLine("Error in ClearWholeHouseSubscriptions: {0}", ex.Message);
             }
         }
         #endregion
@@ -899,7 +922,7 @@ namespace ACS_4Series_Template_V3.UI
                 CrestronConsole.PrintLine("_parent.manager is null.");
                 return;
             }
-            ClearCurrentRoomSubscriptions();
+            ClearWholeHouseSubscriptions();
 
             string subName = _parent.manager.SubsystemZ[CurrentSubsystemNumber].Name;
             if (subName.ToUpper().Contains("HVAC") || subName.ToUpper().Contains("CLIMATE"))

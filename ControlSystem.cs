@@ -274,6 +274,7 @@ namespace ACS_4Series_Template_V3
             CrestronConsole.AddNewConsoleCommand(BarcoTestModeCommand, "barcotestmode", "theater test mode, no dowser for 1h: barcotestmode [exit|status]", ConsoleAccessLevelEnum.AccessOperator);
             CrestronConsole.AddNewConsoleCommand(QueryLights, "querylights", "report the status of lights in all rooms", ConsoleAccessLevelEnum.AccessOperator);
             CrestronConsole.AddNewConsoleCommand(TestImageUrl, "testimage", "send test image URL to TP 3 and 6. Usage: testimage <url>", ConsoleAccessLevelEnum.AccessOperator);
+            CrestronConsole.AddNewConsoleCommand(Diagnostics.PanelHealth.ImageLogCommand, "imglog", "room image load log: imglog on|off (off by default)", ConsoleAccessLevelEnum.AccessOperator);
             CrestronConsole.AddNewConsoleCommand(BackupConfigNow, "backupconfig", "back up config to removable media now", ConsoleAccessLevelEnum.AccessOperator);
             CrestronConsole.AddNewConsoleCommand(
                 (s) =>
@@ -294,6 +295,8 @@ namespace ACS_4Series_Template_V3
             // Help string must stay under 79 bytes or AddNewConsoleCommand throws and the command
             // silently never registers ("Bad or Incomplete Command" when you try to run it).
             CrestronConsole.AddNewConsoleCommand(RamLogCommand, "ramlog", "sample RAM now; 'ramlog 15' every 15 min; 'ramlog off' stops", ConsoleAccessLevelEnum.AccessOperator);
+            CrestronConsole.AddNewConsoleCommand(ShadeStatusCommand, "shadestatus", "shade status text from lighting; 'shadestatus log on|off'", ConsoleAccessLevelEnum.AccessOperator);
+            CrestronConsole.AddNewConsoleCommand(LutronRelayCommand, "lutron", "run a Lutron program command, e.g. 'lutron shadestatus'", ConsoleAccessLevelEnum.AccessOperator);
             CrestronConsole.AddNewConsoleCommand(s => Diagnostics.ConfigValidator.Report(this, null), "checkconfig", "list config numbers that don't resolve (rooms, scenarios, displays)", ConsoleAccessLevelEnum.AccessOperator);
             CrestronConsole.AddNewConsoleCommand(
                 (s) =>
