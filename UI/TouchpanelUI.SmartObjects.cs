@@ -309,6 +309,7 @@ namespace ACS_4Series_Template_V3.UI
                         case 0: // save volume
                             break;
                         case 1: // checkbox toggle
+                            if (ShareSweepBusy) break; // a paced Share To All / Unshare All owns this list until it finishes
                             if (args.Sig.BoolValue == true)
                             {
                                 this.MusicRoomsToShareCheckbox[roomListPosition - 1] = !this.MusicRoomsToShareCheckbox[roomListPosition - 1];

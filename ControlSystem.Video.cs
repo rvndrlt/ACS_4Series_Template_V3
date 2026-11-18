@@ -85,15 +85,22 @@ namespace ACS_4Series_Template_V3
 
         public bool is8ZoneBox(ushort roomNumber)
         {
-            bool isEightZoneBox = false;
-            if (manager.RoomZ[roomNumber].NAXBoxNumber > 0)
+            if (!manager.RoomZ.ContainsKey(roomNumber)) return false;
+            ushort box = manager.RoomZ[roomNumber].NAXBoxNumber;
+            if (box == 0) return false;
+            if (!manager.NAXBoxZ.ContainsKey(box))
             {
-                if (manager.NAXBoxZ[manager.RoomZ[roomNumber].NAXBoxNumber].Type.ToUpper().Contains("8"))
-                {
-                    isEightZoneBox = true;
-                }
+                // The room names a NAX box that the config's "NAXBoxInfo" list doesn't define.
+                // This used to throw KeyNotFoundException out of SwitcherSelectMusicSource BEFORE
+                // the switcher input was written, so every cross-box (AES67 stream) music
+                // selection failed — and a quick-action recall died after its first zone.
+                // Fall back to 8-zone: the zone→box math everywhere else ((output-1)/8+1)
+                // already assumes 8 outputs per box. Fix the config so this never runs.
+                CrestronConsole.PrintLine("WARNING is8ZoneBox: room {0} uses NAX box {1}, which is not in the config's NAXBoxInfo - assuming 8ZSA (stream input 17). Add it to NAXBoxInfo.", roomNumber, box);
+                ErrorLog.Warn("is8ZoneBox: room {0} uses NAX box {1}, not defined in NAXBoxInfo - assuming 8ZSA", roomNumber, box);
+                return true;
             }
-            return isEightZoneBox;
+            return manager.NAXBoxZ[box].Type.ToUpper().Contains("8");
         }
 
         // Same test as is8ZoneBox but keyed on a NAX box number directly, so a room's video-only

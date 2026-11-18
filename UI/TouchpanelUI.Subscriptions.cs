@@ -116,6 +116,10 @@ namespace ACS_4Series_Template_V3.UI
                     {
                         SubscribeToFireplaceSubsystem(room, capturedIndex, capturedRoomNumber);
                     }
+                    else if (subName.ToUpper().Contains("HEATER"))
+                    {
+                        SubscribeToHeaterSubsystem(room, capturedIndex, capturedRoomNumber);
+                    }
                     else
                     {
                         SetSubsystemStatus(capturedIndex, "");
@@ -365,6 +369,29 @@ namespace ACS_4Series_Template_V3.UI
             };
             lights.FireplaceStatusChanged += subscription;
             TrackSubscription("subsystem", () => lights.FireplaceStatusChanged -= subscription);
+        }
+
+        private void SubscribeToHeaterSubsystem(RoomConfig room, ushort index, ushort expectedRoomNumber)
+        {
+            var lights = _parent.lightingScenario2Control;
+            if (lights == null)
+            {
+                SetSubsystemStatus(index, "");
+                return;
+            }
+
+            SetSubsystemStatus(index, lights.RoomHeaterStatus(room));
+
+            Action subscription = () =>
+            {
+                // Only update if this is still for our current room
+                if (this.CurrentRoomNum == expectedRoomNumber)
+                {
+                    SetSubsystemStatus(index, lights.RoomHeaterStatus(room));
+                }
+            };
+            lights.HeaterStatusChanged += subscription;
+            TrackSubscription("subsystem", () => lights.HeaterStatusChanged -= subscription);
         }
         #endregion
 

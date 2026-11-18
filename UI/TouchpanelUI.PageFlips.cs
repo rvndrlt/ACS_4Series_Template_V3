@@ -530,6 +530,7 @@ namespace ACS_4Series_Template_V3.UI
             if (n.Contains("POOL")) return "pool";
             if (n.Contains("GATE")) return "gates";
             if (n.Contains("SECURITY")) return "security";
+            if (n.Contains("HEATER")) return "heater";
             if (n.Contains("PANEL") || n.Contains("LIFT")) return "panel";
             return n.ToLower();
         }

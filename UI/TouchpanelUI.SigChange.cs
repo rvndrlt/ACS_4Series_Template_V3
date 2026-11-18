@@ -58,6 +58,15 @@ namespace ACS_4Series_Template_V3.UI
                     return;
                 }
 
+                // Heater command (raw serial 1651, "<heater>:<button>") from HTML panels
+                if (args.Sig.Number == LightingScenario2Control.HeaterCommandJoin
+                    && this.HTML_UI && _parent.lightingScenario2Control != null)
+                {
+                    _parent.lightingScenario2Control.HandleHeaterCommand(
+                        this.Number, args.Sig.StringValue);
+                    return;
+                }
+
                 // DCI server / projector commands (raw serials 1624 and 1626) from HTML panels.
                 // Forwarded to the barcoAlchemy EISC - see Alchemy/AlchemyRelay.cs.
                 if (this.HTML_UI && _parent.alchemyRelay != null)
@@ -200,6 +209,14 @@ namespace ACS_4Series_Template_V3.UI
                 && this.HTML_UI && _parent.lightingScenario2Control != null)
             {
                 _parent.lightingScenario2Control.HandleFireplaceRepublish(this.Number);
+                return;
+            }
+
+            // Heater page opened and is asking for the current catalog (raw analog 1653).
+            if (args.Sig.Number == LightingScenario2Control.HeaterRepublishJoin
+                && this.HTML_UI && _parent.lightingScenario2Control != null)
+            {
+                _parent.lightingScenario2Control.HandleHeaterRepublish(this.Number);
                 return;
             }
 
@@ -1383,7 +1400,13 @@ namespace ACS_4Series_Template_V3.UI
                 return;
             }
             string audioSrcName = _parent.manager.MusicSourceZ[audioSrcNum].Name;
+            if (ShareSweepBusy)
+            {
+                CrestronConsole.PrintLine("TP-{0} ShareToAll: a share/unshare is still running - ignored", this.Number);
+                return;
+            }
 
+            var steps = new System.Collections.Generic.List<ShareSweepStep>();
             for (ushort i = 0; i < this.MusicRoomsToShareSourceTo.Count; i++)
             {
                 ushort roomNumber = this.MusicRoomsToShareSourceTo[i];
@@ -1395,72 +1418,121 @@ namespace ACS_4Series_Template_V3.UI
                         this.Number, roomNumber);
                     continue;
                 }
-
-                if (this.HTML_UI)
-                {
-                    this._HTMLContract.MusicRoomControl[i].musicZoneSelected((sig, wh) => sig.BoolValue = true);
-                    this._HTMLContract.MusicRoomControl[i].musicVolEnable((sig, wh) => sig.BoolValue = true);
-                    this._HTMLContract.MusicRoomControl[i].musicZoneSource((sig, wh) => sig.StringValue = audioSrcName);
-                }
-                else
-                {
-                    this.UserInterface.SmartObjects[7].BooleanInput[(ushort)(i * 7 + 4011)].BoolValue = true;
-                    this.UserInterface.SmartObjects[7].BooleanInput[(ushort)(i * 7 + 4016)].BoolValue = true;
-                    this.UserInterface.SmartObjects[7].StringInput[(ushort)(i * 2 + 12)].StringValue = _parent.BuildHTMLString(this.Number, audioSrcName, "24");
-                }
-                this.MusicRoomsToShareCheckbox[i] = true;
-
-                // Per-room, because ONE room must never cost the rest of the list.
-                //
-                // This is not hypothetical caution: a config with more includedSources than
-                // receiverInputs threw out of ReceiverOnOffFromDistAudio here, and with no
-                // handler anywhere above this loop the exception unwound into the CIP
-                // sig-change callback — so "Share To All" turned on the first room and
-                // silently abandoned the other eight. Catch narrowly, log loudly, keep going.
-                try
-                {
-                    _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, audioSrcNum, _parent.PanelLabel(this.Number) + " - music sharing: Share To All");
-                }
-                catch (Exception ex)
-                {
-                    CrestronConsole.PrintLine("TP-{0} ShareToAll: room {1} ({2}) FAILED - {3}",
-                        this.Number, roomNumber, _parent.manager.RoomZ[roomNumber].Name, ex.Message);
-                    ErrorLog.Error("TP-{0} ShareToAll room {1} failed: {2}", this.Number, roomNumber, ex);
-                }
+                // Already checked AND already on this source: nothing to switch, and no reason
+                // to spend a paced step on it.
+                if (i < this.MusicRoomsToShareCheckbox.Count && this.MusicRoomsToShareCheckbox[i]
+                    && _parent.manager.RoomZ[roomNumber].CurrentMusicSrc == audioSrcNum)
+                    continue;
+                steps.Add(new ShareSweepStep { Index = i, RoomNumber = roomNumber });
             }
+            RunShareSweep(steps, audioSrcNum, audioSrcName, "Share To All");
         }
 
         private void HandleMusicUnshareAll()
         {
-            _parent.musicSystemControl.BeginSuppressRebuild();
-            try
+            if (ShareSweepBusy)
             {
-                for (ushort i = 0; i < this.MusicRoomsToShareSourceTo.Count; i++)
+                CrestronConsole.PrintLine("TP-{0} UnshareAll: a share/unshare is still running - ignored", this.Number);
+                return;
+            }
+            var steps = new System.Collections.Generic.List<ShareSweepStep>();
+            for (ushort i = 0; i < this.MusicRoomsToShareSourceTo.Count; i++)
+            {
+                ushort roomNumber = this.MusicRoomsToShareSourceTo[i];
+                if (i < this.MusicRoomsToShareCheckbox.Count && this.MusicRoomsToShareCheckbox[i]
+                    && _parent.manager.RoomZ.ContainsKey(roomNumber))
+                    steps.Add(new ShareSweepStep { Index = i, RoomNumber = roomNumber });
+            }
+            RunShareSweep(steps, 0, "Off", "Unshare All");
+        }
+
+        // ─── Paced Share To All / Unshare All ──────────────────────────────────
+        //
+        // Both used to switch every room in one synchronous loop. Each switch can start an AES67
+        // stream on a NAX box, and firing them back-to-back is what left zones silent on the
+        // quick-action recall, which settled on 250 ms per zone (QuickActionManager
+        // MusicZoneSwitchGapMs). Same gap and same pattern here: a SELF-CHAINED ONE-SHOT timer,
+        // so steps can never overlap, and a try/catch per room so one room can't end the sweep.
+        //
+        // While a sweep runs, ShareSweepBusy makes this panel ignore Share To All, Unshare All
+        // and the individual sharing checkboxes, so zones can't be flipped on and off rapidly
+        // underneath it.
+
+        private const long ShareSweepStepMs = 250;
+        private CTimer _shareSweepTimer;
+        public bool ShareSweepBusy { get; private set; }
+
+        private class ShareSweepStep
+        {
+            public ushort Index;       // position in MusicRoomsToShareSourceTo / the checkbox list
+            public ushort RoomNumber;
+        }
+
+        /// <param name="src">source to route each room to; 0 = turn the room off</param>
+        private void RunShareSweep(System.Collections.Generic.List<ShareSweepStep> steps, ushort src, string srcName, string what)
+        {
+            if (steps.Count == 0) return;
+            ShareSweepBusy = true;
+            // One home-page music rebuild at the end instead of one per room.
+            _parent.musicSystemControl.BeginSuppressRebuild();
+            CrestronConsole.PrintLine("TP-{0} {1}: {2} room(s), {3} ms apart", this.Number, what, steps.Count, ShareSweepStepMs);
+
+            int idx = 0;
+            CTimerCallbackFunction applyNext = null;
+            applyNext = o =>
+            {
+                if (idx >= steps.Count)
                 {
-                    ushort roomNumber = this.MusicRoomsToShareSourceTo[i];
-                    if (this.MusicRoomsToShareCheckbox[i])
-                    {
-                        _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[roomNumber].AudioID, 0, _parent.PanelLabel(this.Number) + " - music sharing: Unshare All");
-                        if (this.HTML_UI)
-                        {
-                            this._HTMLContract.MusicRoomControl[i].musicZoneSelected((sig, wh) => sig.BoolValue = false);
-                            this._HTMLContract.MusicRoomControl[i].musicVolEnable((sig, wh) => sig.BoolValue = false);
-                            this._HTMLContract.MusicRoomControl[i].musicZoneSource((sig, wh) => sig.StringValue = "Off");
-                        }
-                        else
-                        {
-                            this.UserInterface.SmartObjects[7].StringInput[(ushort)(i * 2 + 12)].StringValue = _parent.BuildHTMLString(this.Number, "Off", "24");
-                            this.UserInterface.SmartObjects[7].BooleanInput[(ushort)(i * 7 + 4011)].BoolValue = false;
-                            this.UserInterface.SmartObjects[7].BooleanInput[(ushort)(i * 7 + 4016)].BoolValue = false;
-                        }
-                    }
-                    this.MusicRoomsToShareCheckbox[i] = false;
+                    _parent.musicSystemControl.EndSuppressRebuild();
+                    ShareSweepBusy = false;
+                    return;
+                }
+                var s = steps[idx++];
+                try
+                {
+                    ApplyShareStep(s, src, srcName, what);
+                }
+                catch (Exception ex)
+                {
+                    // ONE room must never cost the rest of the list (a receiver-input config
+                    // mismatch once threw out of here and abandoned every room after the first).
+                    CrestronConsole.PrintLine("TP-{0} {1}: room {2} FAILED - {3}", this.Number, what, s.RoomNumber, ex.Message);
+                    ErrorLog.Error("TP-{0} {1} room {2} failed: {3}", this.Number, what, s.RoomNumber, ex);
+                }
+                // The last room still waits one gap before the busy flag clears, so its
+                // feedback lands before the panel accepts another press.
+                _shareSweepTimer = new CTimer(applyNext, ShareSweepStepMs);
+            };
+            applyNext(null); // first room now, on the press thread
+        }
+
+        private void ApplyShareStep(ShareSweepStep s, ushort src, string srcName, string what)
+        {
+            bool on = src > 0;
+            ushort i = s.Index;
+            // The list can be rebuilt mid-sweep (room or floor changed on this panel). Still
+            // switch the room — that is what was asked for — but only touch the checkbox row if
+            // it still shows the same room.
+            bool rowStillValid = i < this.MusicRoomsToShareSourceTo.Count
+                                 && this.MusicRoomsToShareSourceTo[i] == s.RoomNumber;
+            if (rowStillValid)
+            {
+                if (i < this.MusicRoomsToShareCheckbox.Count) this.MusicRoomsToShareCheckbox[i] = on;
+                if (this.HTML_UI)
+                {
+                    this._HTMLContract.MusicRoomControl[i].musicZoneSelected((sig, wh) => sig.BoolValue = on);
+                    this._HTMLContract.MusicRoomControl[i].musicVolEnable((sig, wh) => sig.BoolValue = on);
+                    this._HTMLContract.MusicRoomControl[i].musicZoneSource((sig, wh) => sig.StringValue = srcName);
+                }
+                else
+                {
+                    this.UserInterface.SmartObjects[7].BooleanInput[(ushort)(i * 7 + 4011)].BoolValue = on;
+                    this.UserInterface.SmartObjects[7].BooleanInput[(ushort)(i * 7 + 4016)].BoolValue = on;
+                    this.UserInterface.SmartObjects[7].StringInput[(ushort)(i * 2 + 12)].StringValue = _parent.BuildHTMLString(this.Number, srcName, "24");
                 }
             }
-            finally
-            {
-                _parent.musicSystemControl.EndSuppressRebuild();
-            }
+            _parent.musicSystemControl.SwitcherSelectMusicSource(_parent.manager.RoomZ[s.RoomNumber].AudioID, src,
+                _parent.PanelLabel(this.Number) + " - music sharing: " + what);
         }
 
         private void HandleMusicAllOff()

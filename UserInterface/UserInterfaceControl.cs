@@ -244,6 +244,8 @@ namespace ACS_4Series_Template_V3.UserInterface
                     if (args.SigArgs.Sig.BoolValue) // Only on press, not release
                     {
                         if (capturedIndex >= tp.MusicRoomsToShareSourceTo.Count) return;
+                        // A paced Share To All / Unshare All owns this list until it finishes.
+                        if (tp.ShareSweepBusy) return;
                         ushort roomListPosition = (ushort)(capturedIndex + 1);
                         ushort roomNumber = tp.MusicRoomsToShareSourceTo[roomListPosition - 1];
                         ushort audioID = _parentCS.manager.RoomZ[roomNumber].AudioID;

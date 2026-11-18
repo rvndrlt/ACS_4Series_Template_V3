@@ -282,6 +282,7 @@
     <Compile Include="ConfigEditor\ReloadRouteHandler.cs" />
     <Compile Include="ConfigEditor\FilesRouteHandler.cs" />
     <Compile Include="LightingScenario2Control.Fireplaces.cs" />
+    <Compile Include="LightingScenario2Control.Heaters.cs" />
     <Compile Include="LightingScenario2Control.cs" />
     <Compile Include="ShadesScenario2Control.cs" />
   </ItemGroup>

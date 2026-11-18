@@ -915,9 +915,11 @@ namespace ACS_4Series_Template_V3.QuickActions
         }
 
         /// <summary>Rooms with a music source on right now, sent on the membership join (1534)
-        /// for the create-music picker to pre-check. Frame shape: {seq, playingRooms:[roomNum...]}
-        /// — no id, which is how the HTML tells it apart from a membership frame. One room
-        /// number per entry keeps this to a single frame even on a large home.</summary>
+        /// for the create-music picker to pre-check and label. Frame shape:
+        /// {seq, playingRooms:[roomNum...], roomSrc:{roomNum:srcNum}, srcNames:{srcNum:name}}
+        /// — no id, which is how the HTML tells it apart from a membership frame. Numbers per
+        /// room plus one name per distinct source keeps this to a single frame even on a large
+        /// home. Older HTML reads only playingRooms and ignores the rest.</summary>
         private void SendPlayingRooms(ushort tpNumber)
         {
             if (!_parent.manager.touchpanelZ.ContainsKey(tpNumber)) return;
@@ -926,10 +928,25 @@ namespace ACS_4Series_Template_V3.QuickActions
             int seq;
             lock (storeLock) { seq = ++membershipSeq; }
             var playing = new List<ushort>();
+            // What each playing room is playing, for the source label beside it in the picker.
+            // Sent as roomNum → source NUMBER plus one name per DISTINCT source, so the frame
+            // grows by a few bytes per room instead of a full name per room — a large home with
+            // every room on stays under the ~1 KB serial cap. Rooms absent from roomSrc are off.
+            var roomSrc = new Dictionary<string, ushort>();
+            var srcNames = new Dictionary<string, string>();
             foreach (var rm in _parent.manager.RoomZ)
-                if (rm.Value.AudioID > 0 && rm.Value.CurrentMusicSrc > 0)
-                    playing.Add(rm.Key);
-            string json = JsonConvert.SerializeObject(new { seq, playingRooms = playing });
+            {
+                ushort src = rm.Value.CurrentMusicSrc;
+                if (rm.Value.AudioID == 0 || src == 0) continue;
+                playing.Add(rm.Key);
+                roomSrc[rm.Key.ToString()] = src;
+                string key = src.ToString();
+                if (!srcNames.ContainsKey(key))
+                    srcNames[key] = _parent.manager.MusicSourceZ.ContainsKey(src)
+                        ? _parent.manager.MusicSourceZ[src].Name
+                        : ("Source " + src);
+            }
+            string json = JsonConvert.SerializeObject(new { seq, playingRooms = playing, roomSrc, srcNames });
             SendFramesPaced(tp, MembershipJoin, new List<string> { json },
                             activeMembershipSends, membershipSendLock, MembershipFrameGapMs);
         }
@@ -1169,22 +1186,20 @@ namespace ACS_4Series_Template_V3.QuickActions
             if (payload == null || payload.Zones == null) return;
             var music = _parent.musicSystemControl;
 
-            if (!music.RecallMusicPresetTimerBusy)
+            // Hold the "recall in progress" flag for the WHOLE paced sweep. It used to be cleared
+            // by a CTimer(cb, 0, 5000) — dueTime 0, so the "settle" callback actually ran
+            // IMMEDIATELY, on another thread, at the same moment as the first zone's tick. That
+            // cleared the flag before the sweep had begun (so NAX output feedback and media-player
+            // flips were no longer suppressed) and ran the whole-panel text refresh concurrently
+            // with the first zone's source-change handlers. The settle/refresh is now scheduled
+            // from the END of the sweep instead (see applyNext below).
+            if (_parent.nax.NAXoutputChangedTimer != null)
             {
-                if (_parent.nax.NAXoutputChangedTimer != null)
-                {
-                    _parent.nax.NAXoutputChangedTimer.Stop();
-                    _parent.nax.NAXoutputChangedTimer.Dispose();
-                }
-                _parent.nax.NAXoutputChangedTimer = new CTimer(o =>
-                {
-                    _parent.nax.NAXoutputChangedTimer.Stop();
-                    _parent.nax.NAXoutputChangedTimer.Dispose();
-                    music.UpdateAllPanelsTextWhenAudioChanges(suppressPageFlip: true); // recall is whole-house from the home page — update text but never flip a panel to the media player
-                    music.RecallMusicPresetTimerBusy = false;
-                }, 0, 5000);
-                music.RecallMusicPresetTimerBusy = true;
+                _parent.nax.NAXoutputChangedTimer.Stop();
+                _parent.nax.NAXoutputChangedTimer.Dispose();
+                _parent.nax.NAXoutputChangedTimer = null;
             }
+            music.RecallMusicPresetTimerBusy = true;
 
             // Build the ordered switch list (one entry per snapshot zone that maps to a real
             // audio output) up front, then apply it PACED — one zone per tick. Doing all the
@@ -1241,16 +1256,50 @@ namespace ACS_4Series_Template_V3.QuickActions
                             }
                         }
                     }, 3000);
+
+                    // Settle: once every zone has switched (and the NAX has had a moment to
+                    // report back), refresh every panel's text once and release the busy flag.
+                    // One-shot, scheduled from here so it can never overlap a zone tick.
+                    _parent.nax.NAXoutputChangedTimer = new CTimer(st =>
+                    {
+                        if (myGen != musicRecallGen) return; // a newer recall owns the flag now
+                        try
+                        {
+                            music.UpdateAllPanelsTextWhenAudioChanges(suppressPageFlip: true); // recall is whole-house from the home page — update text but never flip a panel to the media player
+                        }
+                        catch (Exception ex)
+                        {
+                            ErrorLog.Error("QuickActions: music recall panel refresh failed: {0}", ex);
+                            CrestronConsole.PrintLine("QuickActions: music recall panel refresh failed: {0}", ex.Message);
+                        }
+                        finally
+                        {
+                            music.RecallMusicPresetTimerBusy = false;
+                        }
+                    }, 3000);
                     return;
                 }
 
                 var s = steps[idx];
                 idx++;
-                // Same two calls as the original synchronous loop, now one zone per tick.
-                // (SwitcherSelectMusicSource internally calls ReceiverOnOff for src>0; the explicit
-                // call still matters for src==0 receiver rooms, so keep both.)
-                music.SwitcherSelectMusicSource(s.Output, s.Source, via); // src 0 = zone off
-                music.ReceiverOnOffFromDistAudio(s.RoomNumber, s.Source);
+                try
+                {
+                    // Same two calls as the original synchronous loop, now one zone per tick.
+                    // (SwitcherSelectMusicSource internally calls ReceiverOnOff for src>0; the explicit
+                    // call still matters for src==0 receiver rooms, so keep both.)
+                    music.SwitcherSelectMusicSource(s.Output, s.Source, via); // src 0 = zone off
+                    music.ReceiverOnOffFromDistAudio(s.RoomNumber, s.Source);
+                }
+                catch (Exception ex)
+                {
+                    // An exception escaping a CTimer callback goes to the error log only and —
+                    // because the next tick is scheduled at the END of this one — silently ended
+                    // the whole sweep after that zone ("quick action only turns on the first
+                    // room"). Log it where it will be seen and carry on with the next zone.
+                    ErrorLog.Error("QuickActions: music recall zone out {0} room {1} src {2} failed: {3}", s.Output, s.RoomNumber, s.Source, ex);
+                    CrestronConsole.PrintLine("QuickActions: music recall zone out {0} room {1} src {2} FAILED: {3}\r\n{4}", s.Output, s.RoomNumber, s.Source, ex.Message, ex.StackTrace);
+                }
+                if (myGen != musicRecallGen) return; // superseded while this zone was switching
                 musicRecallTimer = new CTimer(applyNext, MusicZoneSwitchGapMs); // schedule next zone
             };
             musicRecallTimer = new CTimer(applyNext, 0); // first zone immediately

@@ -847,6 +847,7 @@ namespace ACS_4Series_Template_V3
             }
 
             if (HandleFireplaceAnalog(sigNumber, value)) return;
+            if (HandleHeaterAnalog(sigNumber, value)) return;
 
             int offsetInBlock;
             int slot = GetSlotFromSignal(device, sigNumber, ANALOG_BLOCK, out offsetInBlock);
@@ -909,6 +910,7 @@ namespace ACS_4Series_Template_V3
 
             // Fireplaces are global joins on this EISC - see LightingScenario2Control.Fireplaces.cs.
             if (HandleFireplaceBool(sigNumber, value)) return;
+            if (HandleHeaterBool(sigNumber, value)) return;   // LightingScenario2Control.Heaters.cs
 
             // Save confirm is published per slot on global joins 1101-1120.
             if (sigNumber >= D_SAVE_CONFIRM_BASE && sigNumber < D_SAVE_CONFIRM_BASE + PANELS_PER_BANK)
@@ -1090,6 +1092,7 @@ namespace ACS_4Series_Template_V3
 
             int offsetInBlock;
             if (HandleFireplaceString(sigNumber, value)) return;
+            if (HandleHeaterString(sigNumber, value)) return;
 
             int slot = GetSlotFromSignal(device, sigNumber, SERIAL_BLOCK, out offsetInBlock);
             if (slot < 0 || !slotPanelMap.ContainsKey(slot)) return;
