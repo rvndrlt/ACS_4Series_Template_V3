@@ -40,10 +40,10 @@ namespace ACS_4Series_Template_V3.DmTransmitter
                 }
                 this.DmNvx35X_BOX.Description = this.Name;
                 this.DmNvx35X_BOX.Control.DeviceMode = eDeviceMode.Transmitter;
-                this.DmNvx35X_BOX.BaseEvent += DmNvx35XEventHandler;
-                this.DmNvx35X_BOX.HdmiOut.StreamChange += DmNvx35X_StreamChangeEventHandler;
-                this.DmNvx35X_BOX.SourceReceive.StreamChange += DmNvx35X_StreamChangeEventHandler;
-                this.DmNvx35X_BOX.SourceTransmit.StreamChange += DmNvx35X_StreamChangeEventHandler;
+                this.DmNvx35X_BOX.BaseEvent += Diagnostics.DispatchMonitor.Wrap("NVX TX " + this.Name, DmNvx35XEventHandler);
+                this.DmNvx35X_BOX.HdmiOut.StreamChange += Diagnostics.DispatchMonitor.Wrap("NVX TX " + this.Name, DmNvx35X_StreamChangeEventHandler);
+                this.DmNvx35X_BOX.SourceReceive.StreamChange += Diagnostics.DispatchMonitor.Wrap("NVX TX " + this.Name, DmNvx35X_StreamChangeEventHandler);
+                this.DmNvx35X_BOX.SourceTransmit.StreamChange += Diagnostics.DispatchMonitor.Wrap("NVX TX " + this.Name, DmNvx35X_StreamChangeEventHandler);
                 if (this.DmNvx35X_BOX.Register() != Crestron.SimplSharpPro.eDeviceRegistrationUnRegistrationResponse.Success)
                 {
                     CrestronConsole.PrintLine("error registering dmnvx {0}", this.DmNvx35X_BOX.Name) ;

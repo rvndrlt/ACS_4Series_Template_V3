@@ -772,6 +772,8 @@ namespace ACS_4Series_Template_V3.UI
                         this._HTMLContract.MediaPlayerObject.USE_MESSAGE((sig, wh) => sig.BoolValue = args.Sig.BoolValue);
                 }
             };
+            // Wrapped once and stored, so the matching -= removes the same delegate.
+            _mpVolumeEiscHandler = Diagnostics.DispatchMonitor.Wrap("EISC 8B music1 (TP-" + this.Number + " media player)", _mpVolumeEiscHandler);
             _parent.musicEISC1.SigChange += _mpVolumeEiscHandler;
 
             // Route contract TX events (from HTML media player) to the EISC

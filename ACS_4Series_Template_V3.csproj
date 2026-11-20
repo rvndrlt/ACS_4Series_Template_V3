@@ -217,6 +217,9 @@
     <Compile Include="Diagnostics\RamMonitor.cs" />
     <Compile Include="Diagnostics\PanelHealth.cs" />
     <Compile Include="Diagnostics\TapTrace.cs" />
+    <Compile Include="Diagnostics\DispatchMonitor.cs" />
+    <Compile Include="Diagnostics\WatchdogLink.cs" />
+    <Compile Include="ControlSystem.Diagnostics.cs" />
     <Compile Include="ControlSystem.HomePageMusic.cs" />
     <Compile Include="ControlSystem.Navigation.cs" />
     <Compile Include="ControlSystem.SigHandlers.cs" />

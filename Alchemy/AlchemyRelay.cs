@@ -242,8 +242,8 @@ namespace ACS_4Series_Template_V3.Alchemy
             for (int i = 0; i < MAX_PRESETS; i++) presetName[i] = string.Empty;
 
             eisc = new ThreeSeriesTcpIpEthernetIntersystemCommunications(cfg.EiscIpid, cfg.EiscAddress, cs);
-            eisc.SigChange += EISC_SigChange;
-            eisc.OnlineStatusChange += EISC_OnlineStatusChange;
+            eisc.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC " + cfg.EiscIpid.ToString("X2") + " alchemy", EISC_SigChange);
+            eisc.OnlineStatusChange += Diagnostics.DispatchMonitor.Wrap("EISC " + cfg.EiscIpid.ToString("X2") + " alchemy", EISC_OnlineStatusChange);
 
             var resp = eisc.Register();
             if (resp != eDeviceRegistrationUnRegistrationResponse.Success)

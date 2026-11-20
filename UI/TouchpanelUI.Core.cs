@@ -573,7 +573,17 @@ namespace ACS_4Series_Template_V3.UI
                     {
                         // Held in a field rather than written inline so Dispose() can detach it —
                         // an anonymous lambda cannot be removed with '-=' later.
-                        _idleSmartObjectHook = (dev, a) => ResetIdleTimer();
+                        // Also the DispatchMonitor's only view of CH5 contract events (the contract's
+                        // own handler is editor-owned and can't be wrapped): this records that the
+                        // event ARRIVED, by smart object and join, so it is counted per panel and
+                        // appears in the HISTORY dump. It does not time the contract's handler.
+                        _idleSmartObjectHook = (dev, a) =>
+                        {
+                            int diagToken = Diagnostics.DispatchMonitor.Enter(DiagSrc,
+                                "CH5 contract so " + (a.SmartObjectArgs != null ? a.SmartObjectArgs.ID.ToString() : "?") + " " + Diagnostics.DispatchMonitor.Describe(a.Sig) + " (not timed)");
+                            try { ResetIdleTimer(); }
+                            finally { Diagnostics.DispatchMonitor.Exit(diagToken); }
+                        };
                         foreach (var smartObject in this.UserInterface.SmartObjects)
                         {
                             smartObject.Value.SigChange += _idleSmartObjectHook;
@@ -848,7 +858,17 @@ namespace ACS_4Series_Template_V3.UI
             }
         }
 
+        /// <summary>DispatchMonitor source name for this panel's handlers.</summary>
+        private string DiagSrc { get { return "TP-" + this.Number; } }
+
         private void ConnectionStatusChange(GenericBase currentDevice, OnlineOfflineEventArgs args)
+        {
+            int diagToken = Diagnostics.DispatchMonitor.Enter(DiagSrc, args.DeviceOnLine ? "ONLINE" : "OFFLINE");
+            try { ConnectionStatusChangeCore(currentDevice, args); }
+            finally { Diagnostics.DispatchMonitor.Exit(diagToken); }
+        }
+
+        private void ConnectionStatusChangeCore(GenericBase currentDevice, OnlineOfflineEventArgs args)
         {
             CrestronConsole.PrintLine(LogHeader + "Connection Status Changed: {0} {1}", currentDevice.Name, args.DeviceOnLine);
             this.OnlineSince = args.DeviceOnLine ? DateTime.Now : DateTime.MinValue;
@@ -880,7 +900,8 @@ namespace ACS_4Series_Template_V3.UI
                 {
                     try
                     {
-                        _parent.StartupPanel(this.Number.ToString());
+                        // Timed: this is the full re-send of the panel's state on every reconnect.
+                        Diagnostics.DispatchMonitor.Run(DiagSrc, "StartupPanel (reconnect)", () => _parent.StartupPanel(this.Number.ToString()));
                     }
                     catch (Exception ex)
                     {

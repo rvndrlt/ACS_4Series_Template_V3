@@ -340,8 +340,8 @@ namespace ACS_4Series_Template_V3
             for (int i = 0; i < ipIds.Count; i++)
             {
                 var eisc = new ThreeSeriesTcpIpEthernetIntersystemCommunications(ipIds[i], address, cs);
-                eisc.SigChange += new SigEventHandler(EISC_SigChangeHandler);
-                if (i == 0) eisc.OnlineStatusChange += OnShadeLinkChanged;
+                eisc.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC " + ipIds[i].ToString("X2") + " shades2", EISC_SigChangeHandler);
+                if (i == 0) eisc.OnlineStatusChange += Diagnostics.DispatchMonitor.Wrap("EISC " + ipIds[i].ToString("X2") + " shades2", OnShadeLinkChanged);
                 eiscs[i] = eisc;
 
                 var resp = eisc.Register();

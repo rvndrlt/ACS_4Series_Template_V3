@@ -16,6 +16,13 @@ namespace ACS_4Series_Template_V3.UI
     {
         private void SmartObject_SigChange(GenericBase currentDevice, SmartObjectEventArgs args)
         {
+            int diagToken = Diagnostics.DispatchMonitor.Enter(DiagSrc, "smart object " + (args.SmartObjectArgs != null ? args.SmartObjectArgs.ID.ToString() : "?") + " " + Diagnostics.DispatchMonitor.Describe(args.Sig));
+            try { SmartObject_SigChangeCore(currentDevice, args); }
+            finally { Diagnostics.DispatchMonitor.Exit(diagToken); }
+        }
+
+        private void SmartObject_SigChangeCore(GenericBase currentDevice, SmartObjectEventArgs args)
+        {
             ResetIdleTimer();   // smart-object interaction counts as activity
             ushort TPNumber = this.Number;
 

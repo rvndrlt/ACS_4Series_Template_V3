@@ -105,6 +105,8 @@ namespace ACS_4Series_Template_V3
         // Hourly unattended memory trace written to the error log. See Diagnostics/RamMonitor.cs
         // for how to read a sample line.
         public Diagnostics.RamMonitor RamMonitor { get; private set; }
+        // App01 end of the ACSWatchdog heartbeat (EISC 0xC8). See Diagnostics/WatchdogLink.cs.
+        public Diagnostics.WatchdogLink watchdogLink;
 
         #endregion
 
@@ -126,6 +128,10 @@ namespace ACS_4Series_Template_V3
         public ControlSystem()
             : base()
         {
+            // First, before any handler is registered: the flight recorder for the event threads.
+            // See Diagnostics/DispatchMonitor.cs (30 BPT TLDM lock-up, 2026-11-19).
+            try { Diagnostics.DispatchMonitor.Start(); }
+            catch (Exception e) { ErrorLog.Error("DispatchMonitor failed to start: {0}", e.Message); }
 
             if (this.SupportsEthernet)
             {
@@ -158,13 +164,15 @@ namespace ACS_4Series_Template_V3
                 musicSigChange = new MusicSigChange(this);
                 videoSigChange = new VideoSigChange(this);
 
-                roomSelectEISC.SigChange += new SigEventHandler(MainsigChangeHandler);
-                subsystemEISC.SigChange += new SigEventHandler(SubsystemSigChangeHandler);
-                musicEISC1.SigChange += new SigEventHandler(musicSigChange.Music1SigChangeHandler);
-                musicEISC2.SigChange += new SigEventHandler(musicSigChange.Music2SigChangeHandler);
-                videoEISC1.SigChange += new SigEventHandler(videoSigChange.Video1SigChangeHandler);
-                videoEISC3.SigChange += new SigEventHandler(videoSigChange.Video3SigChangeHandler);
-                cameraPopupEISC.SigChange += new SigEventHandler(CameraPopupSigChangeHandler);
+                watchdogLink = new Diagnostics.WatchdogLink(this);
+
+                roomSelectEISC.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 89 roomSelect", MainsigChangeHandler);
+                subsystemEISC.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 8A subsystem", SubsystemSigChangeHandler);
+                musicEISC1.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 8B music1", musicSigChange.Music1SigChangeHandler);
+                musicEISC2.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 8C music2", musicSigChange.Music2SigChangeHandler);
+                videoEISC1.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 8E video1", videoSigChange.Video1SigChangeHandler);
+                videoEISC3.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 90 video3", videoSigChange.Video3SigChangeHandler);
+                cameraPopupEISC.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC C0 cameraPopup", CameraPopupSigChangeHandler);
 
                 // Digitals 1001-1100 / 1101-1200 are the per-panel "current subsystem is video /
                 // audio" flags SIMPL binds each panel's volume with. They are mutually exclusive, so
@@ -172,7 +180,7 @@ namespace ACS_4Series_Template_V3
                 // after this EISC drops and reconnects, or after the SIMPL side restarts: the far end
                 // resets to defaults and nothing re-drives it, leaving every panel unbound until
                 // someone navigates it by hand. Re-drive the whole bank on every online transition.
-                videoEISC1.OnlineStatusChange += (dev, onlineArgs) =>
+                videoEISC1.OnlineStatusChange += Diagnostics.DispatchMonitor.Wrap("EISC 8E video1", (dev, onlineArgs) =>
                 {
                     if (!onlineArgs.DeviceOnLine) return;
                     try
@@ -182,21 +190,21 @@ namespace ACS_4Series_Template_V3
                             manager != null ? manager.touchpanelZ.Count : 0);
                     }
                     catch (Exception ex) { CrestronConsole.PrintLine("videoEISC1 online refresh error: {0}", ex.Message); }
-                };
+                });
 
                 // The zone and NAX source names used to go out only when SIMPL asked for them
                 // (0x8D digital 1). Send them whenever the link comes up instead, so a restarted
                 // SIMPL program gets them without asking; they are also sent at the end of init.
-                musicEISC1.OnlineStatusChange += (dev, onlineArgs) =>
+                musicEISC1.OnlineStatusChange += Diagnostics.DispatchMonitor.Wrap("EISC 8B music1", (dev, onlineArgs) =>
                 {
                     if (!onlineArgs.DeviceOnLine || manager == null || musicSystemControl == null) return;
                     musicSystemControl.RequestMusicSources();
-                };
+                });
 
                 // Both ends of the 0xC0 link report their view of it. App03 reporting the link
                 // down is only readable if App03 is the half that is still alive — so this end
                 // reports it too, and the two lines together say which program went away.
-                cameraPopupEISC.OnlineStatusChange += (dev, onlineArgs) =>
+                cameraPopupEISC.OnlineStatusChange += Diagnostics.DispatchMonitor.Wrap("EISC C0 cameraPopup", (dev, onlineArgs) =>
                 {
                     string msg = onlineArgs.DeviceOnLine
                         ? "Cameras: App03 link (EISC 0xC0) ONLINE - doorbell popups can arrive"
@@ -205,7 +213,7 @@ namespace ACS_4Series_Template_V3
                     try { ErrorLog.Notice(msg); } catch { }
                     // Arms the replay window: the EISC re-asserts App03's LAST payload on link-up.
                     if (onlineArgs.DeviceOnLine && cameraManager != null) { cameraManager.NoteLinkOnline(); }
-                };
+                });
 
                 if (roomSelectEISC.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
                     ErrorLog.Error("roomSelectEISC failed registration. Cause: {0}", roomSelectEISC.RegistrationFailureReason);
@@ -225,8 +233,8 @@ namespace ACS_4Series_Template_V3
                     ErrorLog.Error("subsystemControlEISC failed registration. Cause: {0}", subsystemControlEISC.RegistrationFailureReason);
                 if (subsystemControlEISC2.Register() != eDeviceRegistrationUnRegistrationResponse.Success)
                     ErrorLog.Error("subsystemControlEISC2 failed registration. Cause: {0}", subsystemControlEISC2.RegistrationFailureReason);
-                subsystemControlEISC.SigChange += this.subysystemControl_SigChange;
-                subsystemControlEISC2.SigChange += this.subysystemControl_SigChange;
+                subsystemControlEISC.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 9D subsystemControl", this.subysystemControl_SigChange);
+                subsystemControlEISC2.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 9E subsystemControl2", this.subysystemControl_SigChange);
             }
             try
             {
@@ -724,6 +732,22 @@ namespace ACS_4Series_Template_V3
                 "Sonos zones (App03). Run 'sonos' alone for subcommands",
                 ConsoleAccessLevelEnum.AccessOperator
             );
+
+            // Flight recorder for the event threads (Diagnostics/DispatchMonitor.cs).
+            CrestronConsole.AddNewConsoleCommand(
+                (s) => DiagCommand(s),
+                "diag",
+                "handler flight recorder: diag | diag dump",
+                ConsoleAccessLevelEnum.AccessOperator
+            );
+
+            // ACSWatchdog (another slot) status and its kill switch. Watchdog/README.md.
+            CrestronConsole.AddNewConsoleCommand(
+                (s) => WatchdogCommand(s),
+                "wdog",
+                "watchdog: wdog | wdog off | wdog on | wdog clear",
+                ConsoleAccessLevelEnum.AccessOperator
+            );
         }
 
         /// <summary>
@@ -780,6 +804,18 @@ namespace ACS_4Series_Template_V3
                     CrestronConsole.PrintLine("  {0}: offline - not sent", who);
                     continue;
                 }
+                // The panel's real address. ipt -t is no help here: every panel shows
+                // as a Gway at 127.0.0.1, so this is the only place the program sees it.
+                try
+                {
+                    var ips = new List<string>();
+                    foreach (var c in tp.UserInterface.ConnectedIpList)
+                    {
+                        if (c != null && !string.IsNullOrEmpty(c.DeviceIpAddress)) { ips.Add(c.DeviceIpAddress); }
+                    }
+                    who += " ip " + (ips.Count > 0 ? string.Join(", ", ips.ToArray()) : "unknown");
+                }
+                catch (Exception ex) { who += " ip error: " + ex.Message; }
                 try
                 {
                     if (tp.WakePanel("console"))
@@ -1705,7 +1741,7 @@ namespace ACS_4Series_Template_V3
                     {
                         //this is the scenario1 EISC that routes to the main simpl windows program.
                         lightingEISC = new ThreeSeriesTcpIpEthernetIntersystemCommunications(ipid, address, this);
-                        lightingEISC.SigChange += new SigEventHandler(LightingSigChangeHandler);
+                        lightingEISC.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC " + ipid.ToString("X2") + " lighting1", LightingSigChangeHandler);
 
                         var resp = lightingEISC.Register();
                         if (resp != eDeviceRegistrationUnRegistrationResponse.Success)
@@ -1724,7 +1760,7 @@ namespace ACS_4Series_Template_V3
                     string address = !string.IsNullOrWhiteSpace(sub.IPaddress) ? sub.IPaddress : "127.0.0.2";
 
                     HVACEISC = new ThreeSeriesTcpIpEthernetIntersystemCommunications(ipid, address, this);
-                    HVACEISC.SigChange += new SigEventHandler(HVACSigChangeHandler);
+                    HVACEISC.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC " + ipid.ToString("X2") + " HVAC", HVACSigChangeHandler);
 
                     var resp = HVACEISC.Register();
                     if (resp != eDeviceRegistrationUnRegistrationResponse.Success)
@@ -1735,7 +1771,7 @@ namespace ACS_4Series_Template_V3
                     uint ipid = sub.IPID != 0 ? sub.IPID : 0xB2u;
                     string address = !string.IsNullOrWhiteSpace(sub.IPaddress) ? sub.IPaddress : "127.0.0.2";
                     securityEISC = new ThreeSeriesTcpIpEthernetIntersystemCommunications(ipid, address, this);
-                    securityEISC.SigChange += new SigEventHandler(securitySigChangeHandler);
+                    securityEISC.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC " + ipid.ToString("X2") + " security", securitySigChangeHandler);
                     var resp = securityEISC.Register();
                     if (resp != eDeviceRegistrationUnRegistrationResponse.Success)
                         ErrorLog.Error("EISC for security {0} failed registration: {1}", sub.Number, securityEISC.RegistrationFailureReason);
@@ -1905,6 +1941,8 @@ namespace ACS_4Series_Template_V3
                 // Write any pending TV/music state now, and ignore changes until the restore below:
                 // building the rooms zeroes every source, and that must not be saved or logged.
                 if (avState != null) { avState.Suspend(); }
+
+                if (watchdogLink != null) { watchdogLink.Start(); }
 
                 // Cleanup previous devices if this is a reload (not first boot)
                 CleanupForReload();

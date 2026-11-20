@@ -25,7 +25,15 @@ namespace ACS_4Series_Template_V3.UI
     /// </summary>
     public partial class TouchpanelUI
     {
+        // Timed by the DispatchMonitor flight recorder; the body is UserInterfaceObject_SigChangeCore.
         private void UserInterfaceObject_SigChange(BasicTriList currentDevice, SigEventArgs args)
+        {
+            int diagToken = Diagnostics.DispatchMonitor.Enter(DiagSrc, Diagnostics.DispatchMonitor.Describe(args.Sig));
+            try { UserInterfaceObject_SigChangeCore(currentDevice, args); }
+            finally { Diagnostics.DispatchMonitor.Exit(diagToken); }
+        }
+
+        private void UserInterfaceObject_SigChangeCore(BasicTriList currentDevice, SigEventArgs args)
         {
             ResetIdleTimer();   // any panel signal counts as activity
             if (args.Sig.Type == eSigType.Bool)
@@ -758,6 +766,13 @@ namespace ACS_4Series_Template_V3.UI
         /// Home fires once per press. Other hard keys are left alone here.
         /// </summary>
         private void HardKey_StateChange(GenericBase device, ButtonEventArgs args)
+        {
+            int diagToken = Diagnostics.DispatchMonitor.Enter(DiagSrc, "hard key " + (args.Button != null ? args.Button.Number.ToString() : "?") + " " + args.NewButtonState);
+            try { HardKey_StateChangeCore(device, args); }
+            finally { Diagnostics.DispatchMonitor.Exit(diagToken); }
+        }
+
+        private void HardKey_StateChangeCore(GenericBase device, ButtonEventArgs args)
         {
             ResetIdleTimer(); // a hard-key press counts as user activity
             if (args == null || args.Button == null) return;

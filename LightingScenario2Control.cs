@@ -374,8 +374,8 @@ namespace ACS_4Series_Template_V3
             {
                 var bankEisc = new ThreeSeriesTcpIpEthernetIntersystemCommunications(
                     ipIds[i], address, cs);
-                bankEisc.SigChange += new SigEventHandler(EISC_SigChangeHandler);
-                if (i == 0) bankEisc.OnlineStatusChange += OnLightingLinkChanged;
+                bankEisc.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC " + ipIds[i].ToString("X2") + " lights2", EISC_SigChangeHandler);
+                if (i == 0) bankEisc.OnlineStatusChange += Diagnostics.DispatchMonitor.Wrap("EISC " + ipIds[i].ToString("X2") + " lights2", OnLightingLinkChanged);
                 eiscs[i] = bankEisc;
 
                 var bankResp = bankEisc.Register();

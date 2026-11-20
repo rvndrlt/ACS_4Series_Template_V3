@@ -724,35 +724,35 @@ namespace ACS_4Series_Template_V3.DmReceiver
                 this.DmNvx35X = this.DmDevice as DmNvx35x;
 
                 // Before the already-registered early return below, so every path gets it.
-                this.DmDevice.OnlineStatusChange += (dev, args) =>
+                this.DmDevice.OnlineStatusChange += Diagnostics.DispatchMonitor.Wrap("NVX RX " + this.Name, (dev, args) =>
                 {
                     var h = OnlineChanged;
                     if (h != null) { h(this, args.DeviceOnLine); }
-                };
+                });
 
                 // Check if already registered (some device constructors auto-register)
                 if (this.DmDevice.Registered)
                 {
                     CrestronConsole.PrintLine(LogHeader + "{0} (IPID {1}) already registered after construction", this.Name, this.Ipid);
                     this.DmDevice.Description = this.Name;
-                    this.DmDevice.BaseEvent += DmNvx35XEventHandler;
+                    this.DmDevice.BaseEvent += Diagnostics.DispatchMonitor.Wrap("NVX RX " + this.Name, DmNvx35XEventHandler);
                     SubscribeStreamEventsViaReflection();
                     return true;
                 }
 
                 this.DmDevice.Description = this.Name;
-                this.DmDevice.BaseEvent += DmNvx35XEventHandler;
+                this.DmDevice.BaseEvent += Diagnostics.DispatchMonitor.Wrap("NVX RX " + this.Name, DmNvx35XEventHandler);
 
                 if (this.DmNvx35X != null)
                 {
                     // Full DmNvx35x device - direct property access
                     this.DmNvx35X.Control.DeviceMode = eDeviceMode.Receiver;
                     if (this.DmNvx35X.HdmiOut != null)
-                        this.DmNvx35X.HdmiOut.StreamChange += DmNvx35X_StreamChangeEventHandler;
+                        this.DmNvx35X.HdmiOut.StreamChange += Diagnostics.DispatchMonitor.Wrap("NVX RX " + this.Name, DmNvx35X_StreamChangeEventHandler);
                     if (this.DmNvx35X.SourceReceive != null)
-                        this.DmNvx35X.SourceReceive.StreamChange += DmNvx35X_StreamChangeEventHandler;
+                        this.DmNvx35X.SourceReceive.StreamChange += Diagnostics.DispatchMonitor.Wrap("NVX RX " + this.Name, DmNvx35X_StreamChangeEventHandler);
                     if (this.DmNvx35X.SourceTransmit != null)
-                        this.DmNvx35X.SourceTransmit.StreamChange += DmNvx35X_StreamChangeEventHandler;
+                        this.DmNvx35X.SourceTransmit.StreamChange += Diagnostics.DispatchMonitor.Wrap("NVX RX " + this.Name, DmNvx35X_StreamChangeEventHandler);
                 }
                 else
                 {
@@ -829,7 +829,7 @@ namespace ACS_4Series_Template_V3.DmReceiver
                 {
                     var hdmiOut = hdmiOutProp.GetValue(this.DmDevice, null) as Crestron.SimplSharpPro.DeviceSupport.Stream;
                     if (hdmiOut != null)
-                        hdmiOut.StreamChange += DmNvx35X_StreamChangeEventHandler;
+                        hdmiOut.StreamChange += Diagnostics.DispatchMonitor.Wrap("NVX RX " + this.Name, DmNvx35X_StreamChangeEventHandler);
                 }
 
                 // Try SourceReceive
@@ -838,7 +838,7 @@ namespace ACS_4Series_Template_V3.DmReceiver
                 {
                     var srcRecv = srcRecvProp.GetValue(this.DmDevice, null) as Crestron.SimplSharpPro.DeviceSupport.Stream;
                     if (srcRecv != null)
-                        srcRecv.StreamChange += DmNvx35X_StreamChangeEventHandler;
+                        srcRecv.StreamChange += Diagnostics.DispatchMonitor.Wrap("NVX RX " + this.Name, DmNvx35X_StreamChangeEventHandler);
                 }
             }
             catch (Exception e)
