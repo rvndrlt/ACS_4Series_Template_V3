@@ -396,7 +396,7 @@ namespace ACSWatchdog
             try
             {
                 if (!File.Exists(WatchdogFiles.Restarts)) return list;
-                foreach (string line in System.IO.File.ReadAllLines(WatchdogFiles.Restarts))
+                foreach (string line in WatchdogFiles.ReadText(WatchdogFiles.Restarts).Split('\n'))
                 {
                     DateTime t;
                     if (DateTime.TryParseExact(line.Trim(), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t)) list.Add(t);
@@ -411,7 +411,7 @@ namespace ACSWatchdog
             try
             {
                 EnsureDir();
-                System.IO.File.AppendAllText(WatchdogFiles.Restarts, t.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "\n");
+                WatchdogFiles.WriteText(WatchdogFiles.Restarts, t.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + "\n", true);
             }
             catch (Exception ex)
             {
@@ -444,7 +444,7 @@ namespace ACSWatchdog
 
         private void SafeWrite(string path, string text)
         {
-            try { EnsureDir(); System.IO.File.WriteAllText(path, text); }
+            try { EnsureDir(); WatchdogFiles.WriteText(path, text, false); }
             catch (Exception ex) { ErrorLog.Error("[WDOG] can't write {0}: {1}", path, ex.Message); }
         }
 
@@ -468,11 +468,18 @@ namespace ACSWatchdog
                     foreach (string f in Directory.GetFiles(WatchdogFiles.Dir, "watchdog-*.log"))
                         if (File.GetLastWriteTime(f) < now.AddDays(-60)) File.Delete(f);
                 }
-                System.IO.File.AppendAllText(string.Format("{0}/watchdog-{1}.log", WatchdogFiles.Dir, day),
-                    now.ToString("yyyy-MM-dd HH:mm:ss ") + text + "\n");
+                WatchdogFiles.WriteText(string.Format("{0}/watchdog-{1}.log", WatchdogFiles.Dir, day),
+                    now.ToString("yyyy-MM-dd HH:mm:ss ") + text + "\n", true);
+                _logFailed = false;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                // Never fail silently again: say so once in the processor error log.
+                if (!_logFailed) { _logFailed = true; ErrorLog.Error("[WDOG] can't write the watchdog log: {0}", ex.Message); }
+            }
         }
+
+        private bool _logFailed;
 
         private static string Short(string s, int max)
         {
@@ -497,5 +504,27 @@ namespace ACSWatchdog
         public static string Latched { get { return Dir + "/LATCHED"; } }
         public static string Restarts { get { return Dir + "/restarts.txt"; } }
         public static string Status { get { return Dir + "/status.txt"; } }
+
+        // ALL file access goes through Crestron's FileStream (Crestron.SimplSharp.CrestronIO),
+        // never System.IO.File. Crestron maps "/User/..." to the real /user folder; System.IO takes
+        // "/User" literally, which on a CP4 is a different, root-owned system folder, so every
+        // System.IO write failed silently (30 BPT, 2026-11-20).
+        public static void WriteText(string path, string text, bool append)
+        {
+            using (var fs = new FileStream(path, append ? FileMode.Append : FileMode.Create))
+            using (var w = new StreamWriter(fs, Encoding.UTF8))
+            {
+                w.Write(text);
+            }
+        }
+
+        public static string ReadText(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open))
+            using (var r = new StreamReader(fs, Encoding.UTF8))
+            {
+                return r.ReadToEnd();
+            }
+        }
     }
 }

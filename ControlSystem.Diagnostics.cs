@@ -39,7 +39,7 @@ namespace ACS_4Series_Template_V3
 
                 if (p == "off")
                 {
-                    System.IO.File.WriteAllText(Diagnostics.WatchdogFiles.Disabled,
+                    Diagnostics.WatchdogFiles.WriteText(Diagnostics.WatchdogFiles.Disabled,
                         "Disabled from App01 console at " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\n");
                     CrestronConsole.ConsoleCommandResponse("wdog: OFF. The watchdog keeps logging but will not restart anything until 'wdog on'.\r\n");
                     return;
@@ -71,7 +71,7 @@ namespace ACS_4Series_Template_V3
                 if (File.Exists(Diagnostics.WatchdogFiles.Status))
                 {
                     CrestronConsole.ConsoleCommandResponse("--- watchdog status file ---\r\n{0}\r\n",
-                        System.IO.File.ReadAllText(Diagnostics.WatchdogFiles.Status).Replace("\n", "\r\n"));
+                        Diagnostics.WatchdogFiles.ReadText(Diagnostics.WatchdogFiles.Status).Replace("\n", "\r\n"));
                 }
                 else
                 {
@@ -106,5 +106,25 @@ namespace ACS_4Series_Template_V3.Diagnostics
         public static string Latched { get { return Dir + "/LATCHED"; } }
         public static string Restarts { get { return Dir + "/restarts.txt"; } }
         public static string Status { get { return Dir + "/status.txt"; } }
+
+        // Crestron's FileStream only, never System.IO.File: System.IO takes "/User" literally,
+        // which on a CP4 is a different, root-owned folder than the /user that Crestron maps it to.
+        public static void WriteText(string path, string text)
+        {
+            using (var fs = new FileStream(path, FileMode.Create))
+            using (var w = new StreamWriter(fs, System.Text.Encoding.UTF8))
+            {
+                w.Write(text);
+            }
+        }
+
+        public static string ReadText(string path)
+        {
+            using (var fs = new FileStream(path, FileMode.Open))
+            using (var r = new StreamReader(fs, System.Text.Encoding.UTF8))
+            {
+                return r.ReadToEnd();
+            }
+        }
     }
 }
