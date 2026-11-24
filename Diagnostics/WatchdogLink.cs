@@ -21,6 +21,14 @@ namespace ACS_4Series_Template_V3.Diagnostics
     ///                                  the full jam.
     ///   serial 1 out                   STATUS. One short line every 30 s for the watchdog's log:
     ///                                  in-flight handlers and the oldest one's age.
+    ///   analog 3 out                   WRITE PROBE (2026-11-24). A counter written once a second
+    ///                                  from this class's own thread (not a CTimer), timed by
+    ///                                  DispatchMonitor. Any write that takes ProbeStallMs or more
+    ///                                  is logged as a STALL with its start and end to the ms. The
+    ///                                  watchdog ignores the value; the point is the timing. At
+    ///                                  30 BPT on 11-21, two 2-3 s stalls ended in the same second
+    ///                                  a sleeping TST-1080's socket was closed; this measures every
+    ///                                  stall instead of only the ones that catch a slow handler.
     ///
     /// If no watchdog program is loaded, the EISC simply stays offline and writes to it go nowhere.
     /// The IPID must match ACSWatchdog's EiscIpid. 0xC8 was free on 2026-11-19 (this program uses
@@ -33,9 +41,14 @@ namespace ACS_4Series_Template_V3.Diagnostics
         public const uint JoinEcho = 1;      // analog, here -> watchdog
         public const uint JoinAlive = 2;     // analog, here -> watchdog
         public const uint JoinStatus = 1;    // serial, here -> watchdog
+        public const uint JoinWriteProbe = 3; // analog, here -> watchdog (ignored there; timed here)
+        public const int WriteProbeEveryMs = 1000;
 
         private readonly ThreeSeriesTcpIpEthernetIntersystemCommunications _eisc;
         private CTimer _aliveTimer;
+        private System.Threading.Thread _probeThread;
+        private volatile bool _probeRunning;
+        private ushort _probeValue;
         private ushort _alive;
         private int _ticks;
         private ushort _lastProbe;
@@ -60,6 +73,31 @@ namespace ACS_4Series_Template_V3.Diagnostics
         {
             if (_aliveTimer != null) return;
             _aliveTimer = new CTimer(o => DispatchMonitor.Run("WDOG alive timer", "tick", Tick), null, 5000, 5000);
+
+            _probeRunning = true;
+            _probeThread = new System.Threading.Thread(ProbeLoop) { IsBackground = true, Name = "WriteProbe" };
+            _probeThread.Start();
+        }
+
+        public void Stop()
+        {
+            _probeRunning = false;
+        }
+
+        /// <summary>Own thread, so it keeps measuring while Crestron's CTimer pool is starved. If a
+        /// write blocks for good, this thread blocks with it; DispatchMonitor reports the onset.</summary>
+        private void ProbeLoop()
+        {
+            while (_probeRunning)
+            {
+                try { System.Threading.Thread.Sleep(WriteProbeEveryMs); } catch { }
+                if (!_probeRunning) break;
+                _probeValue = (ushort)(_probeValue >= 60000 ? 1 : _probeValue + 1);
+                long started = DispatchMonitor.ProbeBegin();
+                try { _eisc.UShortInput[JoinWriteProbe].UShortValue = _probeValue; }
+                catch (Exception ex) { DispatchMonitor.Line("WRITE PROBE error: {0}", ex.Message); }
+                finally { DispatchMonitor.ProbeEnd(started); }
+            }
         }
 
         private void Tick()

@@ -69,6 +69,7 @@ namespace ACS_4Series_Template_V3.UI
                 if (_lastDocked == docked) return;
                 bool first = !_lastDocked.HasValue;
                 _lastDocked = docked;
+                if (!first) NoteTsrActivity(0, docked ? "put in the dock" : "lifted from the dock");
 
                 _parent.UsageNote(string.Format("{0} {1} | battery {2}%{3}",
                     docked ? "DOCKED    " : "UNDOCKED  ",

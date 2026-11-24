@@ -57,9 +57,40 @@ namespace ACS_4Series_Template_V3
                     CrestronConsole.ConsoleCommandResponse("wdog: latch and restart history cleared. The caps start fresh.\r\n");
                     return;
                 }
+                if (p.StartsWith("schedule"))
+                {
+                    // Scheduled reboot (ACSWatchdog): Mondays 04:45 when the processor has been
+                    // up at least N days. 5 = weekly, 8 = every other Monday (never > 14 days up).
+                    string arg = p.Substring(8).Trim();
+                    string file = Diagnostics.WatchdogFiles.Scheduled;
+                    int days;
+                    if (arg == "off")
+                    {
+                        if (File.Exists(file)) File.Delete(file);
+                        CrestronConsole.ConsoleCommandResponse("wdog: scheduled reboot OFF.\r\n");
+                    }
+                    else if (int.TryParse(arg, out days) && days >= 2 && days <= 30)
+                    {
+                        Diagnostics.WatchdogFiles.WriteText(file, days + "\n");
+                        CrestronConsole.ConsoleCommandResponse(
+                            "wdog: scheduled reboot ON - Mondays 04:45 if the processor has been up at least {0} days ({1}).\r\n",
+                            days, days <= 7 ? "every Monday" : days <= 14 ? "every other Monday" : "less often");
+                    }
+                    else if (arg.Length == 0)
+                    {
+                        CrestronConsole.ConsoleCommandResponse("scheduled reboot: {0}\r\n", File.Exists(file)
+                            ? "ON, minimum uptime " + Diagnostics.WatchdogFiles.ReadText(file).Trim() + " days"
+                            : "off");
+                    }
+                    else
+                    {
+                        CrestronConsole.ConsoleCommandResponse("usage: wdog schedule <days 2-30> | wdog schedule off   (5 = weekly, 8 = every other Monday)\r\n");
+                    }
+                    return;
+                }
                 if (p.Length > 0 && p != "status")
                 {
-                    CrestronConsole.ConsoleCommandResponse("usage: wdog | wdog off | wdog on | wdog clear\r\n");
+                    CrestronConsole.ConsoleCommandResponse("usage: wdog | wdog off | wdog on | wdog clear | wdog schedule <days>|off\r\n");
                     return;
                 }
 
@@ -68,6 +99,10 @@ namespace ACS_4Series_Template_V3
                     File.Exists(Diagnostics.WatchdogFiles.Disabled) ? "OFF (wdog on to re-enable)" : "on");
                 CrestronConsole.ConsoleCommandResponse("latch: {0}\r\n",
                     File.Exists(Diagnostics.WatchdogFiles.Latched) ? "LATCHED - caps reached, no more restarts until 'wdog clear'" : "not latched");
+                CrestronConsole.ConsoleCommandResponse("scheduled reboot: {0}\r\n",
+                    File.Exists(Diagnostics.WatchdogFiles.Scheduled)
+                        ? "ON, Mondays 04:45, minimum uptime " + Diagnostics.WatchdogFiles.ReadText(Diagnostics.WatchdogFiles.Scheduled).Trim() + " days"
+                        : "off ('wdog schedule 5' = weekly, 'wdog schedule 8' = every other Monday)");
                 if (File.Exists(Diagnostics.WatchdogFiles.Status))
                 {
                     CrestronConsole.ConsoleCommandResponse("--- watchdog status file ---\r\n{0}\r\n",
@@ -106,6 +141,7 @@ namespace ACS_4Series_Template_V3.Diagnostics
         public static string Latched { get { return Dir + "/LATCHED"; } }
         public static string Restarts { get { return Dir + "/restarts.txt"; } }
         public static string Status { get { return Dir + "/status.txt"; } }
+        public static string Scheduled { get { return Dir + "/SCHEDULED_REBOOT"; } }
 
         // Crestron's FileStream only, never System.IO.File: System.IO takes "/User" literally,
         // which on a CP4 is a different, root-owned folder than the /user that Crestron maps it to.

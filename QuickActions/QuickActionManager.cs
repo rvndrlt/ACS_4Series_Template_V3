@@ -123,17 +123,17 @@ namespace ACS_4Series_Template_V3.QuickActions
         private const long ClimateSetpointGapMs = 250;
         // in-flight paced rooms-catalog sends, keyed by tp.Number (so a fresh catalog
         // cancels a prior paced send to that panel instead of interleaving frames)
-        private readonly Dictionary<ushort, CTimer> activeRoomSends = new Dictionary<ushort, CTimer>();
+        private readonly Dictionary<ushort, PacedSend> activeRoomSends = new Dictionary<ushort, PacedSend>();
         private readonly object roomSendLock = new object();
         // in-flight paced descriptor (1530) sends, keyed by tp.Number — same purpose as
         // activeRoomSends: a fresh descriptor cancels a prior paced send to that panel so
         // frames of two different seqs never interleave on the join.
-        private readonly Dictionary<ushort, CTimer> activeDescriptorSends = new Dictionary<ushort, CTimer>();
+        private readonly Dictionary<ushort, PacedSend> activeDescriptorSends = new Dictionary<ushort, PacedSend>();
         private readonly object descSendLock = new object();
         // in-flight paced membership (1534) sends, keyed by tp.Number — same purpose as the
         // above: a fresh membership fetch cancels a prior paced send to that panel so frames of
         // two different seqs never interleave on the join.
-        private readonly Dictionary<ushort, CTimer> activeMembershipSends = new Dictionary<ushort, CTimer>();
+        private readonly Dictionary<ushort, PacedSend> activeMembershipSends = new Dictionary<ushort, PacedSend>();
         private readonly object membershipSendLock = new object();
         private string lastTickKey = "";
         private int descriptorSeq;
@@ -786,62 +786,131 @@ namespace ACS_4Series_Template_V3.QuickActions
             SendFramesPaced(tp, DescriptorJoin, frames, activeDescriptorSends, descSendLock, DescriptorFrameGapMs);
         }
 
+        /// <summary>One paced multi-frame send to one panel on one serial join (see SendFramesPaced).</summary>
+        private sealed class PacedSend
+        {
+            public UI.TouchpanelUI Tp;
+            public ushort Join;
+            public List<string> Frames;
+            public long GapMs;
+            public int Next;                  // next frame to write; only one WritePacedFrame runs at a time
+            public volatile bool Cancelled;
+            public CTimer Timer;              // the one-shot that writes the next frame (guarded by lock(this))
+        }
+
         /// <summary>
         /// Push a list of chunked JSON frames to one panel on a single serial join, PACED. A
         /// serial join holds one current value, so writing all frames back-to-back can let the
-        /// panel miss intermediate frames; we send the first immediately and space the rest by
-        /// gapMs. A fresh send cancels any in-flight paced send to this panel (tracked in
-        /// `active`, keyed by tp.Number) so frames of two different seqs never interleave on the
-        /// join. Shared by the rooms catalog (1533) and the descriptor (1530).
+        /// panel miss intermediate frames; we send the first immediately and each next one gapMs
+        /// after the previous write RETURNS. A fresh send cancels any in-flight paced send to this
+        /// panel (tracked in `active`, keyed by tp.Number) so frames of two different seqs never
+        /// interleave on the join. Shared by the rooms catalog (1533), the descriptor (1530) and
+        /// membership (1534).
+        ///
+        /// SELF-CHAINED ONE-SHOT TIMER, never a repeating one (2026-11-24). The repeating 120 ms
+        /// timer this replaces kept firing while a write was blocked. During a TLDM stall every
+        /// tick started another thread waiting on the same write, and when they were released the
+        /// shared index ran past the end: thousands of "Index was out of range" errors in a second
+        /// (30 BPT 11-19), the first frame written over and over, the later frames skipped, and
+        /// extra threads blocked while App01 was already stuck. Now a slow write only delays the
+        /// rest of the set. The write is also made OUTSIDE activeLock, which is shared by every
+        /// panel, so a write stuck on one panel can't hold up sends to all the others.
         /// </summary>
         private void SendFramesPaced(UI.TouchpanelUI tp, ushort join, List<string> frames,
-                                     Dictionary<ushort, CTimer> active, object activeLock, long gapMs)
+                                     Dictionary<ushort, PacedSend> active, object activeLock, long gapMs)
         {
             if (tp == null || !tp.HTML_UI || tp.UserInterface == null || frames == null || frames.Count == 0) return;
 
+            var send = new PacedSend { Tp = tp, Join = join, Frames = frames, GapMs = gapMs };
             lock (activeLock)
             {
-                CTimer prior;
-                if (active.TryGetValue(tp.Number, out prior) && prior != null)
+                PacedSend prior;
+                if (active.TryGetValue(tp.Number, out prior) && prior != null) CancelPacedSend(prior);
+                active[tp.Number] = send;
+            }
+            WritePacedFrame(send, active, activeLock);   // first frame now, on the caller's thread
+        }
+
+        // One lock per panel+join, held only while a frame is written to that panel on that join.
+        // It keeps frames of two sets in order: the page restarts its buffer whenever seq changes
+        // (quickActions.js), so an old set's frame landing after a new set's first frame would
+        // leave the new set incomplete. A stuck write to one panel blocks only that panel's join.
+        private readonly Dictionary<int, object> frameWriteLocks = new Dictionary<int, object>();
+
+        private object FrameWriteLock(ushort tpNumber, ushort join)
+        {
+            int key = (join << 16) | tpNumber;
+            lock (frameWriteLocks)
+            {
+                object o;
+                if (!frameWriteLocks.TryGetValue(key, out o)) { o = new object(); frameWriteLocks[key] = o; }
+                return o;
+            }
+        }
+
+        private static void CancelPacedSend(PacedSend s)
+        {
+            CTimer t;
+            lock (s)
+            {
+                s.Cancelled = true;
+                t = s.Timer;
+                s.Timer = null;
+            }
+            if (t != null) { try { t.Stop(); t.Dispose(); } catch { } }
+        }
+
+        /// <summary>Write the next frame of a paced send, then schedule the one after it. The next
+        /// one is scheduled only after this write returns, so calls for one send never overlap.</summary>
+        private void WritePacedFrame(PacedSend s, Dictionary<ushort, PacedSend> active, object activeLock)
+        {
+            if (s.Cancelled) return;
+            int i = s.Next;
+            if (i >= s.Frames.Count) { FinishPacedSend(s, active, activeLock); return; }
+            s.Next = i + 1;
+
+            string frame = s.Frames[i];
+            lock (FrameWriteLock(s.Tp.Number, s.Join))
+            {
+                // Checked again under the lock: a newer set may have replaced this one while we
+                // waited, and nothing of the old set may follow the new set's frames.
+                if (s.Cancelled) return;
+                try
                 {
-                    prior.Stop();
-                    prior.Dispose();
-                    active.Remove(tp.Number);
+                    if (s.Tp.HTML_UI && s.Tp.UserInterface != null)
+                    {
+                        // Timed by the flight recorder: a frame stuck in its write shows up in a
+                        // STUCK dump and its HISTORY by panel, join and frame number.
+                        Diagnostics.DispatchMonitor.Run("QA TP-" + s.Tp.Number,
+                            string.Format("frame join-{0} {1}/{2} len {3}", s.Join, i + 1, s.Frames.Count, frame.Length),
+                            () => { s.Tp.UserInterface.StringInput[s.Join].StringValue = frame; });
+                    }
                 }
+                catch (Exception ex) { ErrorLog.Error("QuickActions frame join-{0} TP-{1} error: {2}", s.Join, s.Tp.Number, ex.Message); }
+            }
 
-                try { tp.UserInterface.StringInput[join].StringValue = frames[0]; }
-                catch (Exception ex) { ErrorLog.Error("QuickActions frame join-{0} TP-{1} error: {2}", join, tp.Number, ex.Message); }
+            if (s.Next >= s.Frames.Count) { FinishPacedSend(s, active, activeLock); return; }
 
-                if (frames.Count == 1) return;
+            CTimer fired;
+            lock (s)
+            {
+                if (s.Cancelled) return;          // CancelPacedSend disposes the timer that fired
+                fired = s.Timer;                  // the one-shot that ran this call; null for frame 1
+                // 2-arg (callback, dueTime) = ONE-SHOT.
+                s.Timer = new CTimer(_ => WritePacedFrame(s, active, activeLock), s.GapMs);
+            }
+            if (fired != null) { try { fired.Dispose(); } catch { } }
+        }
 
-                int idx = 1;
-                CTimer t = null;
-                // NOTE: must use the 4-arg (callback, userSpecific, dueTime, repeatPeriod)
-                // overload for a REPEATING timer. The 3-arg (callback, long, long) form
-                // binds to (callback, object userSpecific, long dueTime) — a ONE-SHOT — so
-                // only the first paced frame ever fires and the set never completes.
-                t = new CTimer(_ =>
-                {
-                    try
-                    {
-                        if (tp.HTML_UI && tp.UserInterface != null)
-                            tp.UserInterface.StringInput[join].StringValue = frames[idx];
-                    }
-                    catch (Exception ex) { ErrorLog.Error("QuickActions frame join-{0} TP-{1} error: {2}", join, tp.Number, ex.Message); }
-                    idx++;
-                    if (idx >= frames.Count)
-                    {
-                        lock (activeLock)
-                        {
-                            t.Stop();
-                            t.Dispose();
-                            CTimer a;
-                            if (active.TryGetValue(tp.Number, out a) && ReferenceEquals(a, t))
-                                active.Remove(tp.Number);
-                        }
-                    }
-                }, null, gapMs, gapMs);
-                active[tp.Number] = t;
+        private static void FinishPacedSend(PacedSend s, Dictionary<ushort, PacedSend> active, object activeLock)
+        {
+            CTimer t;
+            lock (s) { t = s.Timer; s.Timer = null; }
+            if (t != null) { try { t.Dispose(); } catch { } }
+            lock (activeLock)
+            {
+                PacedSend cur;
+                if (active.TryGetValue(s.Tp.Number, out cur) && ReferenceEquals(cur, s)) active.Remove(s.Tp.Number);
             }
         }
 

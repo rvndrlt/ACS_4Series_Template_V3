@@ -883,6 +883,11 @@ namespace ACS_4Series_Template_V3.UI
             {
                 _parent.panelHealth.Taps.NoteOnline(this.Number, this.Name, args.DeviceOnLine);
             }
+            // Starts a new wake for TsrRecovery (it reboots a stuck remote only on an idle wake).
+            if (args.DeviceOnLine && this.TSR310 != null && _parent != null && _parent.tsrRecovery != null)
+            {
+                _parent.tsrRecovery.OnOnline(this);
+            }
             
             // When the panel comes online, re-send all the initialization data
             if (args.DeviceOnLine && this.HTML_UI && _parent != null && ControlSystem.initComplete)

@@ -170,6 +170,7 @@
   <ItemGroup>
     <Compile Include="ControlSystem.cs" />
     <Compile Include="Watchdog.cs" />
+    <Compile Include="NetWatch.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>

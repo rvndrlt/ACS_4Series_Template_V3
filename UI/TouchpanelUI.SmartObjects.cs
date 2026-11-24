@@ -25,6 +25,8 @@ namespace ACS_4Series_Template_V3.UI
         {
             ResetIdleTimer();   // smart-object interaction counts as activity
             ushort TPNumber = this.Number;
+            if (args.Event == eSigEvent.BoolChange && args.Sig.BoolValue && args.SmartObjectArgs != null)
+                NoteTsrActivity(0, "list " + args.SmartObjectArgs.ID + " join " + args.Sig.Number);
 
             switch ((SmartObjectIDs)args.SmartObjectArgs.ID)
             {

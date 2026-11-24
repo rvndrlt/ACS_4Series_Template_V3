@@ -107,6 +107,7 @@ namespace ACS_4Series_Template_V3
         public Diagnostics.RamMonitor RamMonitor { get; private set; }
         // App01 end of the ACSWatchdog heartbeat (EISC 0xC8). See Diagnostics/WatchdogLink.cs.
         public Diagnostics.WatchdogLink watchdogLink;
+        public UI.TsrRecovery tsrRecovery;   // reboots a stuck TSR-310 over SSH (opt-in, UI/TsrRecovery.cs)
 
         #endregion
 
@@ -165,6 +166,7 @@ namespace ACS_4Series_Template_V3
                 videoSigChange = new VideoSigChange(this);
 
                 watchdogLink = new Diagnostics.WatchdogLink(this);
+                tsrRecovery = new UI.TsrRecovery(this);
 
                 roomSelectEISC.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 89 roomSelect", MainsigChangeHandler);
                 subsystemEISC.SigChange += Diagnostics.DispatchMonitor.Wrap("EISC 8A subsystem", SubsystemSigChangeHandler);
@@ -748,6 +750,14 @@ namespace ACS_4Series_Template_V3
                 "watchdog: wdog | wdog off | wdog on | wdog clear",
                 ConsoleAccessLevelEnum.AccessOperator
             );
+
+            // Stuck TSR-310 reboot over SSH (UI/TsrRecovery.cs). Help text must stay < 79 bytes.
+            CrestronConsole.AddNewConsoleCommand(
+                (s) => { if (tsrRecovery != null) tsrRecovery.Command(s); },
+                "tsrreboot",
+                "stuck TSR-310 reboot: tsrreboot [setup|on|off|now <tp>]",
+                ConsoleAccessLevelEnum.AccessOperator
+            );
         }
 
         /// <summary>
@@ -1273,19 +1283,22 @@ namespace ACS_4Series_Template_V3
         /// (TouchpanelUI.SigChange, PageReadyJoin) calls this too. Anything a fresh page needs
         /// pushed belongs HERE, not inline in StartupPanel, or reloads will silently miss it.
         /// </summary>
-        public void ResendHtmlPanelState(ushort TPNumber)
+        public void ResendHtmlPanelState(ushort TPNumber, Diagnostics.StepTimer st = null)
         {
             UI.TouchpanelUI tp;
             if (manager == null || !manager.touchpanelZ.TryGetValue(TPNumber, out tp) ||
                 tp == null || !tp.HTML_UI) { return; }
 
             if (quickActionManager != null) { quickActionManager.SendDescriptorTo(tp); }
+            if (st != null) st.Mark("qa");
             if (cameraManager != null)
             {
                 cameraManager.NotePageLoaded(TPNumber);
                 cameraManager.SendCatalogTo(tp);
             }
+            if (st != null) st.Mark("cam");
             if (intercomManager != null) { intercomManager.SendStateTo(tp); }
+            if (st != null) st.Mark("icom");
 
             // Home-page music: the audio tile's "Playing in N rooms" and the zone list's count
             // (HomeNumberOfMusicZones) are only written when a room's music changes, and
@@ -1294,9 +1307,30 @@ namespace ACS_4Series_Template_V3
             // but a blank tile and an empty list until someone turned a zone on/off. The rebuild
             // writes every panel; that's cheap, and it keeps group order (_lastRoomGroupPosition).
             if (musicSystemControl != null) { musicSystemControl.HomePageMusicStatusText(); }
+            if (st != null) st.Mark("hmtext");
         }
 
+        /// <summary>
+        /// Full (re)send of one panel's state: at boot, on every panel-online, and from the
+        /// console. Writes one PANELSEND line to the diag log with how long each step took
+        /// (2026-11-24). Short TLDM stalls at 30 BPT ended exactly when a sleeping TST-1080's
+        /// socket was closed, and this re-send is the burst of writes that goes out right as a
+        /// panel wakes, so its timing is evidence: a step that blocked shows up by name.
+        /// </summary>
         public void StartupPanel(string parms)
+        {
+            var st = new Diagnostics.StepTimer();
+            string failed = "";
+            try { StartupPanelCore(parms, st); }
+            catch (Exception ex) { failed = " EXCEPTION " + ex.Message; throw; }
+            finally
+            {
+                Diagnostics.DispatchMonitor.Line("PANELSEND TP-{0} {1} {2}ms:{3}{4}",
+                    parms, initComplete ? "online" : "boot", st.TotalMs, st, failed);
+            }
+        }
+
+        private void StartupPanelCore(string parms, Diagnostics.StepTimer st)
         {
             ushort TPNumber = Convert.ToUInt16(parms);
             ushort floorScenarioNum = manager.touchpanelZ[TPNumber].FloorScenario;
@@ -1321,7 +1355,7 @@ namespace ACS_4Series_Template_V3
             //VOLUME BINDING - only a Video/Audio selection may change these joins: videoEISC1.BooleanInput[(ushort)(ControlSystem.CurrentSubsystemIsAudioJoinBase + TPNumber)].BoolValue = false;//current subsystem is NOT audio
             manager.touchpanelZ[TPNumber].CurrentSubsystemIsAudio = false;
 
-            ResendHtmlPanelState(TPNumber);
+            ResendHtmlPanelState(TPNumber, st);
             ushort currentRoomNumber = manager.touchpanelZ[TPNumber].CurrentRoomNum;
             ushort asrcScenarioNum = manager.RoomZ[currentRoomNumber].AudioSrcScenario;
             // A panel with its OWN subSystemScenario configured keeps it; 0 means "follow the
@@ -1347,8 +1381,11 @@ namespace ACS_4Series_Template_V3
                 manager.touchpanelZ[TPNumber].UserInterface.SmartObjects[9].UShortInput[4].UShortValue = (ushort)manager.FloorScenarioZ[floorScenarioNum].IncludedFloors.Count;//music page
             }
             subsystemEISC.UShortInput[(ushort)((TPNumber - 1) * 10 + 301)].UShortValue = manager.RoomZ[currentRoomNumber].AudioID;
+            st.Mark("floors");
             UpdateSubsystems(TPNumber);//from startup panels
+            st.Mark("subsys");
             videoSystemControl.UpdateTPVideoMenu(TPNumber);//from startup panels
+            st.Mark("video");
             //CrestronConsole.PrintLine("111TP-{0} current subsystem is audio {1}", TPNumber, manager.touchpanelZ[TPNumber].CurrentSubsystemIsAudio);
 
             //update music sources to select from
@@ -1399,9 +1436,11 @@ namespace ACS_4Series_Template_V3
                     manager.touchpanelZ[TPNumber].UserInterface.SmartObjects[6].UShortInput[4].UShortValue = 0;// no sources to display
                 }
             }
+            st.Mark("msrc");
             musicSystemControl.UpdateTPMusicMenu(TPNumber);//from startup panels
             manager.touchpanelZ[TPNumber].SubscribeToMusicMenuEvents(currentRoomNumber);//from startup panels
             manager.touchpanelZ[TPNumber].SubscribeToVideoMenuEvents(currentRoomNumber);//from startup panels
+            st.Mark("mmenu");
             if (manager.FloorScenarioZ[floorScenarioNum].IncludedFloors.Count > 1)
             {
                 UpdateTPFloorNames(TPNumber);//from startup panels
@@ -1440,13 +1479,16 @@ namespace ACS_4Series_Template_V3
                     }
                 }
             }
+            st.Mark("rooms");
             InitializeHomePageMusicZones(TPNumber);
+            st.Mark("hmzones");
             if (manager.touchpanelZ[TPNumber].HTML_UI)
             {
-                
+
                 manager.touchpanelZ[TPNumber].SubscribeToMediaPlayer();
             }
             UpdateEquipIDsForSubsystems(TPNumber, currentRoomNumber);//from startup panels
+            st.Mark("equip");
             // Subscribe to LightsScenario2 contract events for HTML panels
             if (lightingScenario2Control != null && manager.touchpanelZ[TPNumber].HTML_UI)
             {
@@ -1468,6 +1510,7 @@ namespace ACS_4Series_Template_V3
             {
                 shadesScenario2Control.SubscribeTSRPanel(TPNumber);
             }
+            st.Mark("subs");
             // Land the panel on its configured default page. StartupPanel runs at boot AND
             // on panel-online (reconnect), so this also cures the blank page a panel shows
             // after a program reload — page flips sent while it was offline never arrived.
@@ -1475,6 +1518,7 @@ namespace ACS_4Series_Template_V3
             {
                 GoToDefaultPage(TPNumber, true);
             }
+            st.Mark("page");
             if (logging) CrestronConsole.PrintLine("TP-{0} complete!!", (TPNumber));
         }
 
@@ -1631,6 +1675,7 @@ namespace ACS_4Series_Template_V3
                     //Unsubscribe to all System Monitor events
                     SaveFavorites();
                     if (RamMonitor != null) RamMonitor.Stop();
+                    if (watchdogLink != null) watchdogLink.Stop();   // ends the write-probe thread
                     break;
             }
 

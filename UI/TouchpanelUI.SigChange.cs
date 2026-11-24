@@ -284,6 +284,7 @@ namespace ACS_4Series_Template_V3.UI
 
         private void HandleBooleanSigChange(BasicTriList currentDevice, SigEventArgs args)
         {
+            if (args.Sig.BoolValue) NoteTsrActivity(args.Sig.Number, "join " + args.Sig.Number);
             // Tap trace: every press that arrives, so a [TAP] the panel says it sent can be
             // checked against it (LOST). Before anything that returns early.
             if (args.Sig.BoolValue && this.HTML_UI && _parent.panelHealth != null)
@@ -426,8 +427,8 @@ namespace ACS_4Series_Template_V3.UI
             }
             else if (args.Sig.Number > 500 && args.Sig.Number < 510) {
                 if (this.TSR310 != null) {
-                    NoteTSRSourceEdge(args);
-                    if (args.Sig.BoolValue) HandleTSRVideoSourceSelect(args);
+                    // Selects on a quick press + RELEASE, never on the press (see TSRSourceEdge).
+                    if (TSRSourceEdge(args)) HandleTSRVideoSourceSelect(args);
                 }
             }
             else if (args.Sig.Number == 510) {
@@ -449,10 +450,9 @@ namespace ACS_4Series_Template_V3.UI
             {
                 if (this.TSR310 != null)
                 {
-                    // Same press/release audit as the video source buttons above: a ghost press
+                    // Same press + release gate as the video source buttons above: a stuck press
                     // can hit the audio source list just as easily.
-                    NoteTSRSourceEdge(args);
-                    if (args.Sig.BoolValue) HandleTSRAudioSourceSelect(args);
+                    if (TSRSourceEdge(args)) HandleTSRAudioSourceSelect(args);
                 }
             }
             else if (args.Sig.Number > 600 && args.Sig.Number < 701)
@@ -1138,48 +1138,156 @@ namespace ACS_4Series_Template_V3.UI
             UpdatePowerOffChoice(roomNumber);
         }
 
-        // Press time per TSR source join (501-509 video, 531-539 audio), for NoteTSRSourceEdge.
+        // TSR-310 source buttons (501-509 video, 531-539 audio): press + release gate, 2026-11-24.
+        public const int TsrSourceMaxHoldMs = 1000;      // a finger; 389 of 392 real presses in 30 days
+        public const int TsrWakeWindowMs = 2000;         // a press this soon after ONLINE came with the wake
+        public const int TsrStuckHoldMs = 10000;         // held this long = stuck, not a finger
+        public const int TsrStuckAlertEveryMinutes = 60; // per remote, for the error-log alert
+
+        private readonly object _tsrSourceLock = new object();
+        // Press time per source join, while it's held.
         private readonly System.Collections.Generic.Dictionary<uint, DateTime> _tsrSourcePressedAt = new System.Collections.Generic.Dictionary<uint, DateTime>();
+        // Joins whose last press was never properly released (offline, held too long, re-pressed).
+        private readonly System.Collections.Generic.HashSet<uint> _tsrSourceSuspect = new System.Collections.Generic.HashSet<uint>();
+        // Joins whose CURRENT press arrived with a wake on a suspect join: a replay, not a finger.
+        private readonly System.Collections.Generic.HashSet<uint> _tsrSourceWakeReplay = new System.Collections.Generic.HashSet<uint>();
+        private DateTime _tsrStuckAlertAt = DateTime.MinValue;
 
         /// <summary>
-        /// Usage-log line for both edges of a TSR-310 source button, with how long it was held and
-        /// whether the remote was online. WHY (2026-10-19): TP-31 (Primary Sitting) was seen
-        /// re-selecting His Apple TV (join 504) every few minutes with nobody pressing anything. With
-        /// the TV already on that only re-sends the input; after a Room Off it powers the TV back on.
-        /// A finger is a ~100-300 ms press; a remote face-down in a cushion holds for seconds; a
-        /// state replay on reconnect shows a press with no release, or one arriving right after ONLINE.
+        /// Both edges of a TSR-310 source button. Writes each edge to the usage log, as before, and
+        /// returns true only for the edge that should SELECT the source: a release, while online,
+        /// within TsrSourceMaxHoldMs of its press, and not a press that arrived with a wake on a
+        /// button whose previous press was never released. The press itself never selects.
+        ///
+        /// WHY (2026-11-24): a TSR-310 can lose the release of a quickly repeated press and then
+        /// replay that press every time it wakes (Suite 2 TP-33, 11-20 to 11-22, 33 replays; very
+        /// likely Primary Sitting TP-31 in October). Each replay turned the TV back on after a Room
+        /// Off. On every wake the stuck remote sent: press (same second as ONLINE), release + press
+        /// again 1.25-2.75 s later, then held until it went offline. In 30 days of logs, 389 of 392
+        /// real source presses were released within 1 s (the rest: 1.3, 1.4, 1.8 s), so a tap now
+        /// selects ~0.2 s later than before and 3 in 392 need a second press.
+        ///
+        /// Earlier (2026-10-19) this only logged: a finger is a ~100-300 ms press; a remote face
+        /// down in a cushion holds for seconds; a replay shows a press with no release, or one
+        /// arriving right after ONLINE.
         /// </summary>
-        private void NoteTSRSourceEdge(SigEventArgs args)
+        private bool TSRSourceEdge(SigEventArgs args)
         {
+            bool act = false;
+            string line = null, alert = null, stuckReason = null;
+            uint replayJoin = 0;
             try
             {
                 uint join = args.Sig.Number;
-                string online = ((this.UserInterface != null && this.UserInterface.IsOnline) ? "online" : "OFFLINE") + DockStateText();
-                if (args.Sig.BoolValue)
+                bool isOnline = this.UserInterface != null && this.UserInterface.IsOnline;
+                string state = (isOnline ? "online" : "OFFLINE") + DockStateText();
+                string label = _parent.PanelLabel(this.Number);
+                DateTime now = DateTime.Now;
+
+                lock (_tsrSourceLock)
                 {
-                    string unreleased = "";
-                    DateTime earlier;
-                    if (_tsrSourcePressedAt.TryGetValue(join, out earlier))
-                        unreleased = string.Format(", previous press at {0:HH:mm:ss} was never released", earlier);
-                    _tsrSourcePressedAt[join] = DateTime.Now;
-                    _parent.UsageNote(string.Format("TSR PRESS  {0} join {1} ({2}){3}",
-                        _parent.PanelLabel(this.Number), join, online, unreleased));
-                }
-                else
-                {
-                    DateTime pressed;
-                    string held = _tsrSourcePressedAt.TryGetValue(join, out pressed)
-                        ? string.Format("{0:F0} ms", (DateTime.Now - pressed).TotalMilliseconds)
-                        : "unknown (no press seen)";
-                    _tsrSourcePressedAt.Remove(join);
-                    _parent.UsageNote(string.Format("TSR RELEASE {0} join {1} held {2} ({3})",
-                        _parent.PanelLabel(this.Number), join, held, online));
+                    if (args.Sig.BoolValue)
+                    {
+                        string notes = "";
+                        DateTime earlier;
+                        if (_tsrSourcePressedAt.TryGetValue(join, out earlier))
+                        {
+                            notes += string.Format(", previous press at {0:HH:mm:ss} was never released", earlier);
+                            _tsrSourceSuspect.Add(join);
+                        }
+                        // With the wake: within TsrWakeWindowMs of ONLINE, or before ONLINE was handled.
+                        bool wake = !isOnline || OnlineSince == DateTime.MinValue
+                                    || (now - OnlineSince).TotalMilliseconds <= TsrWakeWindowMs;
+                        if (wake && _tsrSourceSuspect.Contains(join))
+                        {
+                            _tsrSourceWakeReplay.Add(join);
+                            replayJoin = join;
+                            notes += ", arrived with the wake on a button whose last press was never released (replay - will not select)";
+                        }
+                        else
+                        {
+                            _tsrSourceWakeReplay.Remove(join);
+                        }
+                        _tsrSourcePressedAt[join] = now;
+                        line = string.Format("TSR PRESS  {0} join {1} ({2}){3}", label, join, state, notes);
+                    }
+                    else
+                    {
+                        DateTime pressed;
+                        bool havePress = _tsrSourcePressedAt.TryGetValue(join, out pressed);
+                        _tsrSourcePressedAt.Remove(join);
+                        double heldMs = havePress ? (now - pressed).TotalMilliseconds : -1;
+                        bool replay = _tsrSourceWakeReplay.Remove(join);
+
+                        string verdict;
+                        if (!havePress) verdict = "ignored: no press seen";
+                        else if (!isOnline) verdict = "ignored: released by the remote going offline";
+                        else if (heldMs > TsrSourceMaxHoldMs) verdict = string.Format("ignored: held longer than {0} ms", TsrSourceMaxHoldMs);
+                        else if (replay) verdict = "ignored: replay at wake";
+                        else { verdict = "SELECT"; act = true; }
+
+                        if (act) _tsrSourceSuspect.Remove(join);
+                        else if (havePress) _tsrSourceSuspect.Add(join);
+
+                        line = string.Format("TSR RELEASE {0} join {1} held {2} ({3}) - {4}", label, join,
+                            havePress ? heldMs.ToString("F0") + " ms" : "unknown (no press seen)", state, verdict);
+
+                        bool stuckSign = havePress && (!isOnline || replay || heldMs > TsrStuckHoldMs);
+                        // A replay was already counted for TsrRecovery when its press arrived.
+                        if (stuckSign && !replay) stuckReason = verdict;
+                        if (stuckSign && (now - _tsrStuckAlertAt).TotalMinutes >= TsrStuckAlertEveryMinutes)
+                        {
+                            _tsrStuckAlertAt = now;
+                            alert = string.Format("TSR STUCK? {0} join {1} ({2}). The press was not acted on. If this repeats, restart the remote (hold Power + Menu 8 s) and charge it.",
+                                label, join, verdict);
+                        }
+                    }
                 }
             }
             catch (Exception ex)
             {
-                ErrorLog.Error("[USAGE] TSR source edge not logged: {0}", ex.Message);
+                ErrorLog.Error("[USAGE] TSR source edge: {0}", ex.Message);
             }
+
+            if (line != null) _parent.UsageNote(line);
+            if (alert != null)
+            {
+                _parent.UsageNote(alert);
+                ErrorLog.Warn("[TSR] {0}", alert);
+            }
+            // Opt-in automatic reboot of the remote (UI/TsrRecovery.cs); inert without its config.
+            // It only ever reboots on an idle wake that replays the stuck button.
+            if (_parent.tsrRecovery != null && (stuckReason != null || replayJoin != 0))
+            {
+                try
+                {
+                    if (stuckReason != null) _parent.tsrRecovery.OnStuckSign(this, stuckReason);
+                    if (replayJoin != 0) _parent.tsrRecovery.OnWakeReplay(this, replayJoin);
+                }
+                catch (Exception ex) { ErrorLog.Error("[TSR] recovery: {0}", ex.Message); }
+            }
+            return act;
+        }
+
+        /// <summary>From TsrRecovery after it rebooted this remote: forget the stuck-button state,
+        /// so the remote's first real press of that button is not taken for a replay.</summary>
+        internal void ClearTsrStuckState()
+        {
+            lock (_tsrSourceLock)
+            {
+                _tsrSourcePressedAt.Clear();
+                _tsrSourceSuspect.Clear();
+                _tsrSourceWakeReplay.Clear();
+            }
+        }
+
+        /// <summary>Something a person did on this TSR-310 (button, list, dock): TsrRecovery never
+        /// reboots a remote during a wake with any of it. join = UI digital join, 0 otherwise.</summary>
+        internal void NoteTsrActivity(uint join, string what)
+        {
+            if (this.TSR310 == null || _parent == null || _parent.tsrRecovery == null) return;
+            try { _parent.tsrRecovery.OnActivity(this, join, what); }
+            catch { }
         }
 
         private void HandleTSRVideoSourceSelect(SigEventArgs args)
