@@ -617,10 +617,6 @@ namespace ACS_4Series_Template_V3.Cameras
                         err != 0 ? err : a.TransientErr));
                 }
             }
-            else if (outcome == "OK")
-            {
-                recovery.NoteOk(tpNumber);
-            }
         }
 
         /// <summary>
@@ -951,6 +947,13 @@ namespace ACS_4Series_Template_V3.Cameras
                     // half of the measurement — without it only failures are recorded and
                     // a rate cannot be computed.
                     FinishAttempt(tpNumber, "OK", null);
+
+                    // Here, not in FinishAttempt: a picture that arrives after the 15s stall timer
+                    // has already closed the attempt is still a picture. Measured 2026-11-24 right
+                    // after a PROJECTRESTART: the popup's first try hit 56529, the auto-retry
+                    // (8000ms gap) connected after the attempt was scored STALLED, and recovery
+                    // kept a restart queued against a panel that was working again.
+                    recovery.NoteOk(tpNumber);
                     return;
                 }
 
