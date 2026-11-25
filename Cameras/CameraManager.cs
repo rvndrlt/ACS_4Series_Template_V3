@@ -241,7 +241,8 @@ namespace ACS_4Series_Template_V3.Cameras
             if (!IsExhausted(tpNumber)) { return false; }
             CrestronConsole.PrintLine(
                 "{0} Cameras: TP-{1} {2} SUPPRESSED - panel is session-exhausted (5+ RTSP session errors in 60 min); " +
-                "retries cannot succeed and only add stream churn. Fix: panelrecovery restart {1} (reloadpanel does NOT fix it)",
+                "retries cannot succeed and only add stream churn. Fix: panelrecovery restart {1}, then panelrecovery reboot {1} " +
+                "if the next try still fails (reloadpanel does NOT fix it)",
                 Ts(), tpNumber, what);
             return true;
         }
@@ -267,8 +268,9 @@ namespace ACS_4Series_Template_V3.Cameras
 
             string msg = string.Format(
                 "Cameras: TP-{0} has had {1} RTSP session errors (56529/56532) in {2} min - the panel " +
-                "is almost certainly in the exhausted state. A panel PROJECTRESTART fixes it (2026-10-28; a page " +
-                "reload does not): 'panelrecovery restart {0}', automatic if the panel is in panelRecovery.",
+                "is almost certainly in the exhausted state. A panel PROJECTRESTART fixed it on 10/28 but not on 11/24, " +
+                "when a REBOOT did (a page reload never does): 'panelrecovery restart {0}', then 'panelrecovery reboot {0}'. " +
+                "Automatic if the panel is in panelRecovery.",
                 tpNumber, times.Count, SessionErrAlarmWindowMin);
             CrestronConsole.PrintLine("{0} {1}", Ts(), msg);
             try { ErrorLog.Warn(msg); } catch { }
@@ -589,6 +591,10 @@ namespace ACS_4Series_Template_V3.Cameras
                 else if (outcome == "STALLED") { s.Stalled++; }
                 else { s.Aborted++; }
             }
+
+            // A picture inside the attempt window is the only proof recovery trusts: it resets the
+            // restart -> reboot ladder. A late state 2 does not get here (attempt already closed).
+            if (outcome == "OK") { recovery.NoteOk(tpNumber); }
 
             string line = string.Format(
                 "CAMSTREAM {0,-7} TP-{1} \"{2}\" trigger={3} after {4} state={5} err={6} retries={7} gap={8}ms wake+{9} pageActive+{10} res={11} attempt#{12}{13}",
@@ -946,14 +952,11 @@ namespace ACS_4Series_Template_V3.Cameras
                     // State 2 is the only evidence a picture exists. This is the success
                     // half of the measurement — without it only failures are recorded and
                     // a rate cannot be computed.
+                    // Tells recovery only when an attempt was open (see FinishAttempt). A state 2
+                    // that arrives after the 15s stall timer closed the attempt does NOT count:
+                    // on 2026-11-24 a broken TP-1 reported 4 -> 2 after a failed retry with nothing
+                    // on screen, and counting it cancelled the queued recovery.
                     FinishAttempt(tpNumber, "OK", null);
-
-                    // Here, not in FinishAttempt: a picture that arrives after the 15s stall timer
-                    // has already closed the attempt is still a picture. Measured 2026-11-24 right
-                    // after a PROJECTRESTART: the popup's first try hit 56529, the auto-retry
-                    // (8000ms gap) connected after the attempt was scored STALLED, and recovery
-                    // kept a restart queued against a panel that was working again.
-                    recovery.NoteOk(tpNumber);
                     return;
                 }
 

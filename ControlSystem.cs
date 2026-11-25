@@ -388,7 +388,7 @@ namespace ACS_4Series_Template_V3
                     cameraManager.RecoveryCommand(s);
                 },
                 "panelrecovery",
-                "video lockup recovery; 'panelrecovery restart <tp>' restarts now",
+                "video lockup recovery; 'panelrecovery restart|reboot <tp>' acts now",
                 ConsoleAccessLevelEnum.AccessOperator
             );
             CrestronConsole.AddNewConsoleCommand(
