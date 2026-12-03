@@ -312,7 +312,8 @@ namespace ACS_4Series_Template_V3.Music
                 _parent.manager.RoomZ[currentRoom].MusicStatusText = _parent.manager.MusicSourceZ[ASRCtoSend].Name + " is playing.";
                 _parent.manager.touchpanelZ[TPNumber].UserInterface.StringInput[3].StringValue = _parent.manager.MusicSourceZ[ASRCtoSend].Name;
                 _parent.musicEISC1.UShortInput[(ushort)(TPNumber + 100)].UShortValue = _parent.manager.MusicSourceZ[ASRCtoSend].Number; //send source number for media server object router
-                _parent.manager.touchpanelZ[TPNumber].musicPageFlips(_parent.manager.MusicSourceZ[ASRCtoSend].FlipsToPageNumber, ASRCtoSend);
+                // userPress: a source pick always (re)shows the player - see musicPageFlips.
+                _parent.manager.touchpanelZ[TPNumber].musicPageFlips(_parent.manager.MusicSourceZ[ASRCtoSend].FlipsToPageNumber, ASRCtoSend, true);
 
                 //highlight the button feedback for the music source
                 for (ushort i = 0; i < _parent.manager.AudioSrcScenarioZ[musicSrcScenario].IncludedSources.Count; i++)
@@ -567,7 +568,12 @@ namespace ACS_4Series_Template_V3.Music
 
 
         // Track the current list of active rooms for button handling
-        // Position in list -> room number
+        // Position in list -> room number.
+        // REPLACED by every rebuild, never changed in place. Rebuilds and readers run on several
+        // threads (a Quick Action sweep's timer, SIMPL music feedback, panel presses). On
+        // 2026-11-30 a rebuild's Clear() on one thread ran under another rebuild's loop and threw
+        // ArgumentOutOfRange in the middle of a Quick Action. A reader that indexes into it should
+        // take the reference once (var active = ActiveMusicRoomsList;) and use only that.
         public List<ushort> ActiveMusicRoomsList { get; private set; } = new List<ushort>();
 
         // Per-room position tracking: maps roomNumber -> last known position in the
@@ -582,34 +588,62 @@ namespace ACS_4Series_Template_V3.Music
         // rebuild and sets _rebuildPending.  The code that called
         // BeginSuppressRebuild is responsible for calling EndSuppressRebuild,
         // which does one final rebuild if anything was suppressed.
+        private readonly object _suppressLock = new object();
         private int _suppressRebuildCount = 0;
         private bool _rebuildPending = false;
 
-        public void BeginSuppressRebuild() { _suppressRebuildCount++; }
+        public void BeginSuppressRebuild() { lock (_suppressLock) { _suppressRebuildCount++; } }
 
         public void EndSuppressRebuild()
         {
-            if (_suppressRebuildCount > 0) _suppressRebuildCount--;
-            if (_suppressRebuildCount == 0 && _rebuildPending)
+            bool run;
+            lock (_suppressLock)
             {
-                _rebuildPending = false;
-                HomePageMusicStatusTextCore();
+                if (_suppressRebuildCount > 0) _suppressRebuildCount--;
+                run = _suppressRebuildCount == 0 && _rebuildPending;
+                if (run) _rebuildPending = false;
             }
+            if (run) RunRebuild();
         }
 
         /// <summary>
         /// Public entry point — if rebuilds are suppressed (batch operation
         /// in progress), just flags a pending rebuild.  Otherwise runs
-        /// the full rebuild immediately with no timer dependency.
+        /// the full rebuild before returning, with no timer dependency.
         /// </summary>
         public void HomePageMusicStatusText()
         {
-            if (_suppressRebuildCount > 0)
+            lock (_suppressLock)
             {
-                _rebuildPending = true;
-                return;
+                if (_suppressRebuildCount > 0)
+                {
+                    _rebuildPending = true;
+                    return;
+                }
             }
-            HomePageMusicStatusTextCore();
+            RunRebuild();
+        }
+
+        // One rebuild at a time. A request that arrives while one is running waits, then skips
+        // its own pass if a pass that STARTED after the request has already finished, because
+        // that pass read the room state after the caller's change. So a burst (a 12-zone Quick
+        // Action plus SIMPL's feedback for each zone) waits about two rebuilds at most instead
+        // of running one per event. The caller still returns with the list up to date
+        // (CloseAddToGroupMenu reads ActiveMusicRoomsList right after asking).
+        private readonly object _rebuildRunLock = new object();
+        private long _rebuildRequested;   // request counter (Interlocked)
+        private long _rebuildCovered;     // every request <= this is in a finished pass (under _rebuildRunLock)
+
+        private void RunRebuild()
+        {
+            long ticket = System.Threading.Interlocked.Increment(ref _rebuildRequested);
+            lock (_rebuildRunLock)
+            {
+                if (_rebuildCovered >= ticket) return;
+                long covers = System.Threading.Interlocked.Read(ref _rebuildRequested);
+                HomePageMusicStatusTextCore();
+                if (covers > _rebuildCovered) _rebuildCovered = covers;
+            }
         }
 
         /// <summary>
@@ -627,7 +661,8 @@ namespace ACS_4Series_Template_V3.Music
             //        whose rooms all turn off are dropped; new source-groups are
             //        appended at the end; rooms within a group are ordered by their
             //        position in HomePageMusicRooms.
-            ActiveMusicRoomsList.Clear();
+            // Built into a new list and published in one step below (see ActiveMusicRoomsList).
+            var active = new List<ushort>();
             string firstActiveRoomName = "";
             string firstActiveSourceName = "";
 
@@ -687,8 +722,8 @@ namespace ACS_4Series_Template_V3.Music
                 for (int j = 0; j < rooms.Count; j++)
                 {
                     ushort roomNumber = rooms[j];
-                    ActiveMusicRoomsList.Add(roomNumber);
-                    if (ActiveMusicRoomsList.Count == 1)
+                    active.Add(roomNumber);
+                    if (active.Count == 1)
                     {
                         firstActiveRoomName = _parent.manager.RoomZ[roomNumber].Name;
                         if (_parent.manager.MusicSourceZ.ContainsKey(srcNum))
@@ -701,16 +736,19 @@ namespace ACS_4Series_Template_V3.Music
 
             // Update per-room position tracking for next rebuild
             _lastRoomGroupPosition.Clear();
-            for (int i = 0; i < ActiveMusicRoomsList.Count; i++)
+            for (int i = 0; i < active.Count; i++)
             {
-                _lastRoomGroupPosition[ActiveMusicRoomsList[i]] = i;
+                _lastRoomGroupPosition[active[i]] = i;
             }
 
-            ushort numberActiveRooms = (ushort)ActiveMusicRoomsList.Count;
+            // Publish before the panels get the new slots, so a slot press maps to this list.
+            ActiveMusicRoomsList = active;
+
+            ushort numberActiveRooms = (ushort)active.Count;
             //CrestronConsole.PrintLine("  Active rooms: {0}", numberActiveRooms);
-            for (int i = 0; i < ActiveMusicRoomsList.Count; i++)
+            for (int i = 0; i < active.Count; i++)
             {
-                var room = _parent.manager.RoomZ[ActiveMusicRoomsList[i]];
+                var room = _parent.manager.RoomZ[active[i]];
                 //CrestronConsole.PrintLine("    Position[{0}] = Room {1} ({2}), AudioID={3}", 
                 //    i, ActiveMusicRoomsList[i], room.Name, room.AudioID);
             }
@@ -770,68 +808,118 @@ namespace ACS_4Series_Template_V3.Music
                 }
 
 
-                //CrestronConsole.PrintLine("  Updating HTML TP-{0}, NumberOfMusicZones={1}", tpNumber, numberActiveRooms);
-
-                // KEY: Set the list size to the number of ACTIVE zones
-                // This tells ch5-list how many items to render
-                if (tp.Value.HTML_UI)
-                {
-                    tp.Value._HTMLContract.HomeNumberOfMusicZones.NumberOfZones(
-                        (sig, wh) => sig.UShortValue = numberActiveRooms);
-                }
-                else
-                {
-                    tp.Value.UserInterface.SmartObjects[35].UShortInput[3].UShortValue = numberActiveRooms;
-                }
-                // Populate positions 0 through (numberActiveRooms-1) with active room data
-                for (int i = 0; i < ActiveMusicRoomsList.Count; i++)
-                {
-                    if (tp.Value.HTML_UI && i >= tp.Value._HTMLContract.HomeMusicZone.Length)
-                        break;
-
-                    ushort roomNumber = ActiveMusicRoomsList[i];
-                    var room = _parent.manager.RoomZ[roomNumber];
-                    ushort currentMusicSrc = room.CurrentMusicSrc;
-
-                    int capturedIndex = i;
-                    string roomName = room.Name;
-                    ushort volume = room.MusicVolume;
-                    bool muted = room.MusicMuted;
-
-                    string sourceName = _parent.manager.MusicSourceZ.ContainsKey(currentMusicSrc)
-                        ? _parent.manager.MusicSourceZ[currentMusicSrc].Name
-                        : "Unknown";
-
-                    string sourceIcon = _parent.manager.MusicSourceZ.ContainsKey(currentMusicSrc)
-                        ? _parent.manager.MusicSourceZ[currentMusicSrc].IconHTML
-                        : "";
-
-                    //CrestronConsole.PrintLine("    Slot[{0}] = {1}: src={2}, vol={3}", capturedIndex, roomName, sourceName, volume);
-                    if (tp.Value.HTML_UI)
-                    {
-                        tp.Value._HTMLContract.HomeMusicZone[capturedIndex].ZoneName(
-                            (sig, wh) => sig.StringValue = roomName);
-                        tp.Value._HTMLContract.HomeMusicZone[capturedIndex].isVisible(
-                            (sig, wh) => sig.BoolValue = true);  // Always true for items in the active list
-                        tp.Value._HTMLContract.HomeMusicZone[capturedIndex].CurrentSource(
-                            (sig, wh) => sig.StringValue = sourceName);
-                        tp.Value._HTMLContract.HomeMusicZone[capturedIndex].CurrentSourceIcon(
-                            (sig, wh) => sig.StringValue = sourceIcon);
-                        tp.Value._HTMLContract.HomeMusicZone[capturedIndex].Volume(
-                            (sig, wh) => sig.UShortValue = volume);
-                        tp.Value._HTMLContract.HomeMusicZone[capturedIndex].isMuted(
-                            (sig, wh) => sig.BoolValue = muted);
-                    }
-                    else {
-                        tp.Value.UserInterface.SmartObjects[35].StringInput[(ushort)(2 * capturedIndex + 11)].StringValue = _parent.BuildHTMLString(tp.Value.Number, roomName, "24");
-                        tp.Value.UserInterface.SmartObjects[35].StringInput[(ushort)(2 * capturedIndex + 12)].StringValue = _parent.BuildHTMLString(tp.Value.Number, sourceName, "24");
-                        tp.Value.UserInterface.SmartObjects[35].UShortInput[(ushort)(1 * capturedIndex + 11)].UShortValue = volume;
-                        tp.Value.UserInterface.SmartObjects[35].BooleanInput[(ushort)(5 * capturedIndex + 4014)].BoolValue = muted;
-                    }
-                }
-            //CrestronConsole.PrintLine("    StatusText: {0}, ShowSubpage: {1}", statusText, showHomePageMusicSubpage);
+                // The zone list itself (count + rows) only goes to a panel showing the music menu.
+                if (PanelWantsHomeList(tp.Value)) PushHomeList(tp.Value, active);
             }
+        }
 
+        /// <summary>
+        /// Whether a panel gets the music menu's zone list (HomeNumberOfMusicZones + the
+        /// HomeMusicZone rows) on every rebuild and volume/mute change.
+        ///
+        /// HTML panels: only while the music menu is on screen (or the add-to-group /
+        /// change-source pickers that sit on top of it). The list is shown nowhere else, but
+        /// the panel's binding redraws it on every count change even while hidden: on
+        /// 2026-12-02 a 1st Floor Airplay / House Music Off from the XPanel restarted the page
+        /// on TP-1 (gym TSW-1070, sitting on its room page) 67 s later, and TP-2 did the same
+        /// on 11-25. The "Playing in N rooms" tile text still goes to every panel on each
+        /// rebuild. A panel that opens the menu is sent the current list first
+        /// (SendHomeMusicListTo), so it never shows stale rows.
+        ///
+        /// Non-HTML panels keep the old always-send behaviour.
+        /// </summary>
+        public bool PanelWantsHomeList(TouchpanelUI tp)
+        {
+            if (!tp.HTML_UI) return true;
+            return tp.IsMenuOpen(TouchpanelUI.MenuHomeMusicControl)
+                || tp.IsMenuOpen(TouchpanelUI.MenuAddToGroup)
+                || tp.IsMenuOpen(TouchpanelUI.MenuChangeGroupSource);
+        }
+
+        /// <summary>
+        /// Sends the current zone list to one panel - for a panel about to show the music menu
+        /// (see PanelWantsHomeList). Holds the rebuild lock so it can't interleave with a
+        /// rebuild that is changing the list.
+        /// </summary>
+        public void SendHomeMusicListTo(ushort tpNumber)
+        {
+            TouchpanelUI tp;
+            if (!_parent.manager.touchpanelZ.TryGetValue(tpNumber, out tp) || tp == null) return;
+            try
+            {
+                lock (_rebuildRunLock)
+                {
+                    PushHomeList(tp, ActiveMusicRoomsList);
+                }
+            }
+            catch (Exception ex)
+            {
+                ErrorLog.Error("HomeMusic: list push to TP-{0} failed: {1}", tpNumber, ex.Message);
+            }
+        }
+
+        // The zone list part of a rebuild for one panel: the count, then one row per active room.
+        private void PushHomeList(TouchpanelUI tp, List<ushort> active)
+        {
+            ushort numberActiveRooms = (ushort)active.Count;
+
+            // KEY: Set the list size to the number of ACTIVE zones
+            // This tells ch5-list how many items to render
+            if (tp.HTML_UI)
+            {
+                tp._HTMLContract.HomeNumberOfMusicZones.NumberOfZones(
+                    (sig, wh) => sig.UShortValue = numberActiveRooms);
+            }
+            else
+            {
+                tp.UserInterface.SmartObjects[35].UShortInput[3].UShortValue = numberActiveRooms;
+            }
+            // Populate positions 0 through (numberActiveRooms-1) with active room data
+            for (int i = 0; i < active.Count; i++)
+            {
+                if (tp.HTML_UI && i >= tp._HTMLContract.HomeMusicZone.Length)
+                    break;
+
+                ushort roomNumber = active[i];
+                var room = _parent.manager.RoomZ[roomNumber];
+                ushort currentMusicSrc = room.CurrentMusicSrc;
+
+                int capturedIndex = i;
+                string roomName = room.Name;
+                ushort volume = room.MusicVolume;
+                bool muted = room.MusicMuted;
+
+                string sourceName = _parent.manager.MusicSourceZ.ContainsKey(currentMusicSrc)
+                    ? _parent.manager.MusicSourceZ[currentMusicSrc].Name
+                    : "Unknown";
+
+                string sourceIcon = _parent.manager.MusicSourceZ.ContainsKey(currentMusicSrc)
+                    ? _parent.manager.MusicSourceZ[currentMusicSrc].IconHTML
+                    : "";
+
+                //CrestronConsole.PrintLine("    Slot[{0}] = {1}: src={2}, vol={3}", capturedIndex, roomName, sourceName, volume);
+                if (tp.HTML_UI)
+                {
+                    tp._HTMLContract.HomeMusicZone[capturedIndex].ZoneName(
+                        (sig, wh) => sig.StringValue = roomName);
+                    tp._HTMLContract.HomeMusicZone[capturedIndex].isVisible(
+                        (sig, wh) => sig.BoolValue = true);  // Always true for items in the active list
+                    tp._HTMLContract.HomeMusicZone[capturedIndex].CurrentSource(
+                        (sig, wh) => sig.StringValue = sourceName);
+                    tp._HTMLContract.HomeMusicZone[capturedIndex].CurrentSourceIcon(
+                        (sig, wh) => sig.StringValue = sourceIcon);
+                    tp._HTMLContract.HomeMusicZone[capturedIndex].Volume(
+                        (sig, wh) => sig.UShortValue = volume);
+                    tp._HTMLContract.HomeMusicZone[capturedIndex].isMuted(
+                        (sig, wh) => sig.BoolValue = muted);
+                }
+                else {
+                    tp.UserInterface.SmartObjects[35].StringInput[(ushort)(2 * capturedIndex + 11)].StringValue = _parent.BuildHTMLString(tp.Number, roomName, "24");
+                    tp.UserInterface.SmartObjects[35].StringInput[(ushort)(2 * capturedIndex + 12)].StringValue = _parent.BuildHTMLString(tp.Number, sourceName, "24");
+                    tp.UserInterface.SmartObjects[35].UShortInput[(ushort)(1 * capturedIndex + 11)].UShortValue = volume;
+                    tp.UserInterface.SmartObjects[35].BooleanInput[(ushort)(5 * capturedIndex + 4014)].BoolValue = muted;
+                }
+            }
         }
 
         public void UpdateTPMusicMenu(ushort TPNumber)

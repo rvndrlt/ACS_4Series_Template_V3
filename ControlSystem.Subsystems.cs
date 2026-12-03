@@ -197,7 +197,10 @@ namespace ACS_4Series_Template_V3
                         }
                         else
                         {
-                            // Zones already playing — open homeMusicControlScenario2 directly
+                            // Zones already playing — open homeMusicControlScenario2 directly.
+                            // The list first: a panel without the menu open isn't kept up to date
+                            // (MusicSystemControl.PanelWantsHomeList).
+                            musicSystemControl.SendHomeMusicListTo(TPNumber);
                             manager.touchpanelZ[TPNumber].UserInterface.BooleanInput[20].BoolValue = false;
                             manager.touchpanelZ[TPNumber].UserInterface.BooleanInput[21].BoolValue = true;
                             manager.touchpanelZ[TPNumber].SendMenuCommand(TouchpanelUI.MenuHomeMusicControl, true);
@@ -325,7 +328,8 @@ namespace ACS_4Series_Template_V3
                         ushort currentMusicSrc = manager.RoomZ[currentRoomNum].CurrentMusicSrc;
                         if (currentMusicSrc > 0)
                         {
-                            manager.touchpanelZ[TPNumber].musicPageFlips(manager.MusicSourceZ[currentMusicSrc].FlipsToPageNumber, currentMusicSrc);//from select subsystem
+                            // userPress: always (re)show the player on an Audio press - see musicPageFlips.
+                            manager.touchpanelZ[TPNumber].musicPageFlips(manager.MusicSourceZ[currentMusicSrc].FlipsToPageNumber, currentMusicSrc, true);//from select subsystem
                             musicEISC1.UShortInput[(ushort)(TPNumber + 100)].UShortValue = manager.MusicSourceZ[currentMusicSrc].Number;
                             musicEISC1.UShortInput[(ushort)(TPNumber + 300)].UShortValue = manager.MusicSourceZ[currentMusicSrc].EquipID;
                         }

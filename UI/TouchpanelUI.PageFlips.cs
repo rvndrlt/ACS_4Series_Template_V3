@@ -809,6 +809,14 @@ namespace ACS_4Series_Template_V3.UI
         {
         }
 
+        // Bumped only by force-delivered music descriptors (see BuildAndSendMusicSourceDescriptor).
+        private ushort _musicDescriptorSeq;
+
+        private void BuildAndSendMusicSourceDescriptor(ushort srcNum, string placement)
+        {
+            BuildAndSendMusicSourceDescriptor(srcNum, placement, false);
+        }
+
         /// <summary>
         /// Builds the JSON source descriptor for a MUSIC source and pushes it to this HTML
         /// panel on serial join 1523. `kind` is still carried so the router (and the console
@@ -820,9 +828,20 @@ namespace ACS_4Series_Template_V3.UI
         /// separate field from `source` rather than blanking the source, because the panel
         /// still wants to know WHICH source it would show — that is what lets the media
         /// player keep its identity across a suppression window instead of resetting.
+        ///
+        /// <paramref name="forceDelivery"/> is for explicit user presses. A serial join only
+        /// goes on the wire when its value changes, so re-sending the descriptor the panel
+        /// already holds sends nothing. That matters when the panel hid the player on its own
+        /// (the audio page's close X hides it locally) and the close press never reached the
+        /// processor: the next "show" is identical to the last one and is dropped, so the
+        /// player stays hidden. A forced send bumps "seq" so the string differs and is
+        /// delivered. Background sends keep the current seq, so an unchanged descriptor is
+        /// still deduplicated and adds no traffic. pageRouter ignores the field.
         /// </summary>
-        private void BuildAndSendMusicSourceDescriptor(ushort srcNum, string placement)
+        private void BuildAndSendMusicSourceDescriptor(ushort srcNum, string placement, bool forceDelivery)
         {
+            if (forceDelivery) { _musicDescriptorSeq++; }
+
             string sourceKey = string.Empty;
             ushort scenario = 1;
             string srcName = string.Empty;
@@ -853,6 +872,7 @@ namespace ACS_4Series_Template_V3.UI
             sb.Append(",\"srcNum\":").Append(srcNum);
             sb.Append(",\"srcName\":\"").Append(EscapeDescriptorString(srcName)).Append("\"");
             sb.Append(",\"room\":").Append(this.CurrentRoomNum);
+            sb.Append(",\"seq\":").Append(_musicDescriptorSeq);
             sb.Append("}");
             string json = sb.ToString();
 
@@ -883,11 +903,14 @@ namespace ACS_4Series_Template_V3.UI
         /// guard in musicPageFlips. For DELIBERATE navigation only — the home-music chevron
         /// tap, which happens while the very dialog that guard watches (b 21) is open.
         /// HTML panels only; dumb panels have no descriptor to send.
+        /// Always force-delivered: if the player's own close button was pressed but its
+        /// join 22 was lost, the program still holds the old "home" descriptor and an
+        /// identical one would not be sent, so the chevron would appear dead.
         /// </summary>
         public void ShowMusicSourceAt(ushort srcNum, string placement)
         {
             if (!this.HTML_UI) return;
-            BuildAndSendMusicSourceDescriptor(srcNum, placement);
+            BuildAndSendMusicSourceDescriptor(srcNum, placement, true);
         }
 
         /// <summary>
@@ -925,15 +948,36 @@ namespace ACS_4Series_Template_V3.UI
         /// </summary>
         public void musicPageFlips(ushort pageNumber, ushort preferredSourceNumber)
         {
+            musicPageFlips(pageNumber, preferredSourceNumber, false);
+        }
+
+        /// <summary>
+        /// <paramref name="userPress"/>: true only for an explicit press - the room-page Audio
+        /// button and a room-page source pick (show), and the close X (hide). On HTML panels it
+        /// skips the duplicate-flip CHECK (the state is still recorded) and force-delivers the
+        /// descriptor. Both matter on
+        /// 2026-12-03 TP-15: the panel hid the docked player locally (audio page close X), the
+        /// close press was lost, and the debounce state still said "already showing page 1", so
+        /// every Audio press and every source pick (all sources share page 1) sent nothing.
+        /// Dumb panels ignore the flag, so their anti-blink debounce is unchanged.
+        /// </summary>
+        public void musicPageFlips(ushort pageNumber, ushort preferredSourceNumber, bool userPress)
+        {
             //CrestronConsole.PrintLine("TP-{2}, musicPageFlips: {0} currentPageNumber {1} currentSubsystemIsAudio-{3}", pageNumber, this.CurrentPageNumber, this.Number, this.CurrentSubsystemIsAudio);
 
             bool isHomePage = (this.CurrentPageNumber == (ushort)CurrentPageType.Home);
+            bool forceHtml = userPress && this.HTML_UI;
 
             // Only apply debouncing when NOT on the home page
             // The blinking issue only happens from the music subsystem page, not the home page
             if (!isHomePage)
             {
-                if (_lastMusicPageFlip == pageNumber &&
+                // A user press skips the duplicate CHECK but must still RECORD what it showed.
+                // The first 12-03 build skipped both: the forced Audio press left the state at
+                // the previous close's (0, audio), so the next close X matched it, was dropped
+                // as a duplicate, and every other close X failed to hide the player.
+                if (!forceHtml &&
+                    _lastMusicPageFlip == pageNumber &&
                     _lastMusicSubsystemState == this.CurrentSubsystemIsAudio)
                     return;
 
@@ -981,14 +1025,31 @@ namespace ACS_4Series_Template_V3.UI
             // media player, in one of two positions — docked inside the audio subsystem page,
             // or centred over the home page — and that choice is the program's (it follows from
             // which page the panel is on), not the panel's. Hence {source, scenario, placement}
-            // rather than the video descriptor's {source, scenario}.
+            // rather than the video descriptor's {source, scenario}. This method only ever docks
+            // ("audiosub") or hides; "home" comes solely from ShowMusicSourceAt (see below).
             if (this.HTML_UI)
             {
+                // Never pop the player up over HOME from here. On an HTML panel every caller
+                // that reaches this while the panel is on Home is a background refresh: panel
+                // reconnect (StartupPanel), room selection, the per-NAX-change
+                // RefreshMusicSourceInUseFeedback loop, the room's source-changed handler.
+                // Picking "home" for those popped the player up whenever one landed while the
+                // panel sat on Home - the iPhone's All Zones off (each NAX change refreshes every
+                // panel) on 12-02, a Home press racing TP-15's wake-up setup on 12-03. The one
+                // deliberate way to centre the player on Home, the home-music chevron, goes
+                // through ShowMusicSourceAt and never comes here.
+                // A show request on Home sends NOTHING rather than a hide, so a player the user
+                // opened with the chevron is left alone. Hide requests (pageNumber 0) still go out.
+                if (isHomePage && pageNumber > 0)
+                {
+                    if (_parent.logging)
+                        CrestronConsole.PrintLine("TP-{0} musicPageFlips: on Home - background show of src {1} skipped",
+                            this.Number, preferredSourceNumber);
+                    return;
+                }
+
                 bool visible = pageNumber > 0 && !musicMenuOrRecallActive;
-                string placement =
-                      (visible && this.CurrentSubsystemIsAudio) ? "audiosub"
-                    : (visible && isHomePage) ? "home"
-                    : string.Empty;
+                string placement = (visible && this.CurrentSubsystemIsAudio) ? "audiosub" : string.Empty;
 
                 ushort srcNum = preferredSourceNumber;
                 if (srcNum == 0
@@ -996,7 +1057,7 @@ namespace ACS_4Series_Template_V3.UI
                 {
                     srcNum = _parent.manager.RoomZ[this.CurrentRoomNum].CurrentMusicSrc;
                 }
-                BuildAndSendMusicSourceDescriptor(srcNum, placement);
+                BuildAndSendMusicSourceDescriptor(srcNum, placement, forceHtml);
                 return;
             }
 

@@ -62,11 +62,15 @@ namespace ACS_4Series_Template_V3.UI
         /// point of the reverse channel is that the panel is the authority on its own display.
         /// </summary>
         private readonly HashSet<string> _openMenus = new HashSet<string>();
+        // Guards _openMenus: written from this panel's sig thread, read from music rebuilds on
+        // other threads (MusicSystemControl.PanelWantsHomeList). Leaf lock - nothing is called
+        // while holding it.
+        private readonly object _openMenusLock = new object();
 
         /// <summary>True if the panel has reported this menu open.</summary>
         public bool IsMenuOpen(string menu)
         {
-            return _openMenus.Contains(menu);
+            lock (_openMenusLock) { return _openMenus.Contains(menu); }
         }
 
         /// <summary>
@@ -76,7 +80,7 @@ namespace ACS_4Series_Template_V3.UI
         /// </summary>
         public bool AnyMusicMenuOpen()
         {
-            return _openMenus.Count > 0;
+            lock (_openMenusLock) { return _openMenus.Count > 0; }
         }
 
         /// <summary>
@@ -113,8 +117,11 @@ namespace ACS_4Series_Template_V3.UI
             // screen until the panel says so.
             if (!open)
             {
-                if (menu == MenuAll) { _openMenus.Clear(); }
-                else { _openMenus.Remove(menu); }
+                lock (_openMenusLock)
+                {
+                    if (menu == MenuAll) { _openMenus.Clear(); }
+                    else { _openMenus.Remove(menu); }
+                }
             }
         }
 
@@ -134,10 +141,33 @@ namespace ACS_4Series_Template_V3.UI
         /// </summary>
         public void ForgetOpenMenus()
         {
-            if (_openMenus.Count == 0) return;
+            int count;
+            lock (_openMenusLock)
+            {
+                count = _openMenus.Count;
+                _openMenus.Clear();
+            }
+            if (count == 0) return;
             CrestronConsole.PrintLine("TP-{0} forgetting {1} stale open menu(s) after HTML reload",
-                this.Number, _openMenus.Count);
-            _openMenus.Clear();
+                this.Number, count);
+        }
+
+        private bool _musicMenusResynced;
+
+        /// <summary>
+        /// The first time this panel connects after a program start, close any music menu it is
+        /// still showing. The open-set starts empty at program start and the panel does not
+        /// re-report a menu it already reported, so a menu left on screen across a restart would
+        /// be unknown here. It would then stop getting its zone list
+        /// (MusicSystemControl.PanelWantsHomeList), and since a row press is mapped by position,
+        /// a stale row could act on the wrong room. Later reconnects (sleep/wake) keep both sides'
+        /// state, so this runs once.
+        /// </summary>
+        internal void ResyncMusicMenusOnFirstConnect()
+        {
+            if (!this.HTML_UI || _musicMenusResynced) return;
+            _musicMenusResynced = true;
+            CloseAllMusicMenus();
         }
 
         /// <summary>
@@ -168,13 +198,30 @@ namespace ACS_4Series_Template_V3.UI
 
             CrestronConsole.PrintLine("TP-{0} menuState <- menu={1} open={2}", this.Number, menu, open);
 
-            bool was = _openMenus.Contains(menu);
-            if (open) { _openMenus.Add(menu); }
-            else { _openMenus.Remove(menu); }
+            bool was;
+            lock (_openMenusLock)
+            {
+                was = _openMenus.Contains(menu);
+                if (open) { _openMenus.Add(menu); }
+                else { _openMenus.Remove(menu); }
+            }
+
+            if (open)
+            {
+                // Closed panels no longer get the zone list (MusicSystemControl.PanelWantsHomeList),
+                // so a menu that opens without the program's push - a replayed open after a
+                // reconnect - gets the current list now. After a program-commanded open this sends
+                // nothing new: the list was pushed just before the command.
+                if (!was && menu == MenuHomeMusicControl && _parent.musicSystemControl != null)
+                {
+                    _parent.musicSystemControl.SendHomeMusicListTo(this.Number);
+                }
+                return;
+            }
 
             // Only act on a real transition to closed. The panel re-reports state on reconnect,
             // and unwinding subscriptions twice would be harmless but noisy.
-            if (open || !was) return;
+            if (!was) return;
 
             try
             {

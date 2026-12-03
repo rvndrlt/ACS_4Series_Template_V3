@@ -1305,7 +1305,9 @@ namespace ACS_4Series_Template_V3
             // InitializeHomePageMusicZones runs once per panel. Seen 2026-10-25 on Crestron One
             // iPhones (TP-8, TP-9): freshly loaded page, live connection, light feedback fine —
             // but a blank tile and an empty list until someone turned a zone on/off. The rebuild
-            // writes every panel; that's cheap, and it keeps group order (_lastRoomGroupPosition).
+            // writes the tile text to every panel and keeps group order (_lastRoomGroupPosition).
+            // The zone list itself now goes only to panels with the music menu open, and is
+            // pushed when a menu opens (MusicSystemControl.PanelWantsHomeList, 2026-12-02).
             if (musicSystemControl != null) { musicSystemControl.HomePageMusicStatusText(); }
             if (st != null) st.Mark("hmtext");
         }

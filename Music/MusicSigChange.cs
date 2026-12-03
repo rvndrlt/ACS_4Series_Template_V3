@@ -40,13 +40,15 @@ namespace ACS_4Series_Template_V3.Music
                     // Update HomePageMusic UI directly for responsiveness
                     if (roomNumber > 0)
                     {
-                        for (int slotIndex = 0; slotIndex < _parent.musicSystemControl.ActiveMusicRoomsList.Count; slotIndex++)
+                        var active = _parent.musicSystemControl.ActiveMusicRoomsList; // one reference - a rebuild replaces it
+                        for (int slotIndex = 0; slotIndex < active.Count; slotIndex++)
                         {
-                            if (_parent.musicSystemControl.ActiveMusicRoomsList[slotIndex] == roomNumber)
+                            if (active[slotIndex] == roomNumber)
                             {
                                 foreach (var panel in _parent.manager.touchpanelZ)
                                 {
-                                    if (panel.Value.HTML_UI && slotIndex < panel.Value._HTMLContract.HomeMusicZone.Length)
+                                    if (panel.Value.HTML_UI && slotIndex < panel.Value._HTMLContract.HomeMusicZone.Length
+                                        && _parent.musicSystemControl.PanelWantsHomeList(panel.Value)) // music menu open
                                     {
                                         int capturedSlot = slotIndex;
                                         panel.Value._HTMLContract.HomeMusicZone[capturedSlot].isMuted(
@@ -242,13 +244,15 @@ namespace ACS_4Series_Template_V3.Music
                 var room = _parent.manager.RoomZ[roomNumber];
 
                 // Update HomePageMusic UI directly for responsiveness
-                for (int slotIndex = 0; slotIndex < _parent.musicSystemControl.ActiveMusicRoomsList.Count; slotIndex++)
+                var active = _parent.musicSystemControl.ActiveMusicRoomsList; // one reference - a rebuild replaces it
+                for (int slotIndex = 0; slotIndex < active.Count; slotIndex++)
                 {
-                    if (_parent.musicSystemControl.ActiveMusicRoomsList[slotIndex] == roomNumber)
+                    if (active[slotIndex] == roomNumber)
                     {
                         foreach (var panel in _parent.manager.touchpanelZ)
                         {
-                            if (panel.Value.HTML_UI && slotIndex < panel.Value._HTMLContract.HomeMusicZone.Length)
+                            if (panel.Value.HTML_UI && slotIndex < panel.Value._HTMLContract.HomeMusicZone.Length
+                                && _parent.musicSystemControl.PanelWantsHomeList(panel.Value)) // music menu open
                             {
                                 int capturedSlot = slotIndex;
                                 panel.Value._HTMLContract.HomeMusicZone[capturedSlot].Volume(

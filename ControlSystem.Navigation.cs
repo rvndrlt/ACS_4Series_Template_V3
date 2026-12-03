@@ -768,7 +768,9 @@ namespace ACS_4Series_Template_V3
             ushort currentRoomNum = manager.touchpanelZ[TPNumber].CurrentRoomNum;
 
             
-            manager.touchpanelZ[TPNumber].musicPageFlips(0);
+            // userPress: the close X must always hide the player, whatever the duplicate-flip
+            // state says, and the hide must reach the panel even if it matches the last one.
+            manager.touchpanelZ[TPNumber].musicPageFlips(0, 0, true);
             manager.touchpanelZ[TPNumber].videoPageFlips(0);
             manager.touchpanelZ[TPNumber].SleepFormatLiftMenu("CLOSE", 0);
             manager.touchpanelZ[TPNumber].UserInterface.BooleanInput[351].BoolValue = false;

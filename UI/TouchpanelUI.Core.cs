@@ -888,7 +888,12 @@ namespace ACS_4Series_Template_V3.UI
             {
                 _parent.tsrRecovery.OnOnline(this);
             }
-            
+            if (args.DeviceOnLine)
+            {
+                try { ResyncMusicMenusOnFirstConnect(); }
+                catch (Exception ex) { ErrorLog.Error("TP-{0} music menu resync failed: {1}", this.Number, ex.Message); }
+            }
+
             // When the panel comes online, re-send all the initialization data
             if (args.DeviceOnLine && this.HTML_UI && _parent != null && ControlSystem.initComplete)
             {

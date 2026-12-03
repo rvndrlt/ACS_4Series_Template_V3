@@ -113,8 +113,13 @@ namespace ACS_4Series_Template_V3.UI
             Config cfg = null;
             try
             {
+                // TrimStart: files saved by builds before 2026-12-01 start with a UTF-8 byte-order
+                // mark, which File.ReadToEnd leaves in and Json.NET refuses ("Unexpected character
+                // ... Line 0, position 0"). That silently turned the automatic reboot off at the
+                // 11-30 processor reboot. Save now writes without one.
                 if (File.Exists(ConfigFilePath))
-                    cfg = JsonConvert.DeserializeObject<Config>(File.ReadToEnd(ConfigFilePath, System.Text.Encoding.UTF8));
+                    cfg = JsonConvert.DeserializeObject<Config>(
+                        File.ReadToEnd(ConfigFilePath, System.Text.Encoding.UTF8).TrimStart('﻿'));
             }
             catch (Exception ex)
             {
@@ -530,7 +535,7 @@ namespace ACS_4Series_Template_V3.UI
         {
             string json = JsonConvert.SerializeObject(cfg, Formatting.Indented);
             using (var fs = new FileStream(ConfigFilePath, FileMode.Create))
-            using (var w = new StreamWriter(fs, System.Text.Encoding.UTF8))
+            using (var w = new StreamWriter(fs, new System.Text.UTF8Encoding(false))) // no byte-order mark - see Load
             {
                 w.Write(json);
             }

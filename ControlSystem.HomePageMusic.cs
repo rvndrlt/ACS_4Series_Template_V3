@@ -64,20 +64,28 @@ namespace ACS_4Series_Template_V3
                     // Volume changes - need to update the correct slot in the list
                     room.MusicVolumeChanged += (sender, e) =>
                     {
-                        // Find which slot this room is in (if any)
-                        for (int slotIndex = 0; slotIndex < musicSystemControl.ActiveMusicRoomsList.Count; slotIndex++)
+                        // Find which slot this room is in (if any). One reference: a rebuild on
+                        // another thread replaces the list (see ActiveMusicRoomsList).
+                        var active = musicSystemControl.ActiveMusicRoomsList;
+                        for (int slotIndex = 0; slotIndex < active.Count; slotIndex++)
                         {
-                            if (musicSystemControl.ActiveMusicRoomsList[slotIndex] == capturedRoomNumber)
+                            if (active[slotIndex] == capturedRoomNumber)
                             {
                                 int capturedSlot = slotIndex;
                                 foreach (var panel in manager.touchpanelZ)
                                 {
-                                    if (panel.Value.HTML_UI && capturedSlot < panel.Value._HTMLContract.HomeMusicZone.Length)
+                                    if (panel.Value.HTML_UI)
                                     {
-                                        panel.Value._HTMLContract.HomeMusicZone[capturedSlot].Volume(
-                                            (sig, wh) => sig.UShortValue = room.MusicVolume);
+                                        // Only panels showing the music menu (PanelWantsHomeList);
+                                        // the rest get the whole list when they open it.
+                                        if (capturedSlot < panel.Value._HTMLContract.HomeMusicZone.Length
+                                            && musicSystemControl.PanelWantsHomeList(panel.Value))
+                                        {
+                                            panel.Value._HTMLContract.HomeMusicZone[capturedSlot].Volume(
+                                                (sig, wh) => sig.UShortValue = room.MusicVolume);
+                                        }
                                     }
-                                    else if (!panel.Value.HTML_UI) {
+                                    else {
                                         panel.Value.UserInterface.SmartObjects[35].UShortInput[(ushort)(1 * capturedSlot + 11)].UShortValue = room.MusicVolume;
                                     }
                                 }
@@ -91,22 +99,27 @@ namespace ACS_4Series_Template_V3
                     {
                         CrestronConsole.PrintLine("HomePageMusic MutedChanged: Room {0} ({1}) mute={2}", 
                             capturedRoomNumber, room.Name, room.MusicMuted);
-                        // Find which slot this room is in (if any)
-                        for (int slotIndex = 0; slotIndex < musicSystemControl.ActiveMusicRoomsList.Count; slotIndex++)
+                        // Find which slot this room is in (if any). One reference - see above.
+                        var active = musicSystemControl.ActiveMusicRoomsList;
+                        for (int slotIndex = 0; slotIndex < active.Count; slotIndex++)
                         {
-                            if (musicSystemControl.ActiveMusicRoomsList[slotIndex] == capturedRoomNumber)
+                            if (active[slotIndex] == capturedRoomNumber)
                             {
                                 int capturedSlot = slotIndex;
-                                CrestronConsole.PrintLine("HomePageMusic: Room {0} mute changed to {1}, slot={2}", 
+                                CrestronConsole.PrintLine("HomePageMusic: Room {0} mute changed to {1}, slot={2}",
                                     capturedRoomNumber, room.MusicMuted, capturedSlot);
                                 foreach (var panel in manager.touchpanelZ)
                                 {
-                                    if (panel.Value.HTML_UI && capturedSlot < panel.Value._HTMLContract.HomeMusicZone.Length)
+                                    if (panel.Value.HTML_UI)
                                     {
-                                        panel.Value._HTMLContract.HomeMusicZone[capturedSlot].isMuted(
-                                            (sig, wh) => sig.BoolValue = room.MusicMuted);
+                                        if (capturedSlot < panel.Value._HTMLContract.HomeMusicZone.Length
+                                            && musicSystemControl.PanelWantsHomeList(panel.Value))
+                                        {
+                                            panel.Value._HTMLContract.HomeMusicZone[capturedSlot].isMuted(
+                                                (sig, wh) => sig.BoolValue = room.MusicMuted);
+                                        }
                                     }
-                                    else if (!panel.Value.HTML_UI) { 
+                                    else {
                                         panel.Value.UserInterface.SmartObjects[35].BooleanInput[(ushort)(5 * capturedSlot + 4014)].BoolValue = room.MusicMuted;
                                     }
                                 }
@@ -245,9 +258,10 @@ namespace ACS_4Series_Template_V3
         /// </summary>
         internal ushort GetRoomAtSlot(int slotIndex)
         {
-            if (slotIndex >= 0 && slotIndex < musicSystemControl.ActiveMusicRoomsList.Count)
+            var active = musicSystemControl.ActiveMusicRoomsList; // one reference - a rebuild replaces it
+            if (slotIndex >= 0 && slotIndex < active.Count)
             {
-                return musicSystemControl.ActiveMusicRoomsList[slotIndex];
+                return active[slotIndex];
             }
             return 0;
         }
@@ -516,8 +530,9 @@ namespace ACS_4Series_Template_V3
             if (!manager.touchpanelZ.ContainsKey(TPNumber)) return;
             var tp = manager.touchpanelZ[TPNumber];
 
-            if (slotIndex >= musicSystemControl.ActiveMusicRoomsList.Count) return;
-            ushort roomNum = musicSystemControl.ActiveMusicRoomsList[slotIndex];
+            var active = musicSystemControl.ActiveMusicRoomsList; // one reference - a rebuild replaces it
+            if (slotIndex >= active.Count) return;
+            ushort roomNum = active[slotIndex];
             if (!manager.RoomZ.ContainsKey(roomNum)) return;
 
             ushort srcNum = manager.RoomZ[roomNum].CurrentMusicSrc;
@@ -600,6 +615,8 @@ namespace ACS_4Series_Template_V3
                 // S2 hidden and reveal the home page behind the closed menu.
                 musicSystemControl.HomePageMusicStatusText();
                 bool haveGroup = musicSystemControl.ActiveMusicRoomsList.Count > 0;
+                // S2 is not open yet, so that rebuild may have skipped this panel's list.
+                if (haveGroup) musicSystemControl.SendHomeMusicListTo(tp.Number);
                 tp.UserInterface.BooleanInput[20].BoolValue = false;
                 tp.UserInterface.BooleanInput[21].BoolValue = haveGroup;
                 tp.SendMenuCommand(TouchpanelUI.MenuHomeMusicControl, haveGroup);
@@ -768,8 +785,9 @@ namespace ACS_4Series_Template_V3
             if (!manager.touchpanelZ.ContainsKey(TPNumber)) return;
             var tp = manager.touchpanelZ[TPNumber];
 
-            if (slotIndex >= musicSystemControl.ActiveMusicRoomsList.Count) return;
-            ushort anchorRoom = musicSystemControl.ActiveMusicRoomsList[slotIndex];
+            var active = musicSystemControl.ActiveMusicRoomsList; // one reference - a rebuild replaces it
+            if (slotIndex >= active.Count) return;
+            ushort anchorRoom = active[slotIndex];
             if (!manager.RoomZ.ContainsKey(anchorRoom)) return;
             ushort groupSrc = manager.RoomZ[anchorRoom].CurrentMusicSrc;
             if (groupSrc == 0 || !manager.MusicSourceZ.ContainsKey(groupSrc)) return;
@@ -778,9 +796,9 @@ namespace ACS_4Series_Template_V3
 
             // Compute intersection of IncludedSources across all rooms in this group.
             List<ushort> commonSrcs = null;
-            for (int i = 0; i < musicSystemControl.ActiveMusicRoomsList.Count; i++)
+            for (int i = 0; i < active.Count; i++)
             {
-                ushort rn = musicSystemControl.ActiveMusicRoomsList[i];
+                ushort rn = active[i];
                 if (!manager.RoomZ.ContainsKey(rn)) continue;
                 var r = manager.RoomZ[rn];
                 if (r.CurrentMusicSrc != groupSrc) continue;
@@ -928,9 +946,10 @@ namespace ACS_4Series_Template_V3
             try
             {
                 var roomsToSwitch = new List<ushort>();
-                for (int i = 0; i < musicSystemControl.ActiveMusicRoomsList.Count; i++)
+                var active = musicSystemControl.ActiveMusicRoomsList; // one reference - a rebuild replaces it
+                for (int i = 0; i < active.Count; i++)
                 {
-                    ushort rn = musicSystemControl.ActiveMusicRoomsList[i];
+                    ushort rn = active[i];
                     if (!manager.RoomZ.ContainsKey(rn)) continue;
                     ushort roomSrc = manager.RoomZ[rn].CurrentMusicSrc;
                     CrestronConsole.PrintLine("  Scan slot[{0}] room={1} ({2}) audioID={3} src={4} match={5}",
