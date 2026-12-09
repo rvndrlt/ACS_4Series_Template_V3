@@ -77,6 +77,17 @@ namespace ACS_4Series_Template_V3.Diagnostics
             if (tracing) { Write(string.Format("[PRESS] TP-{0} join {1} arrived", tpNumber, join), false); }
         }
 
+        /// <summary>
+        /// Mark a panel traced (or not) from the processor's kept setting, so its [PRESS] lines are
+        /// written from the first press after a program restart. Before 2026-12-07 this set only
+        /// filled from the panel's own reports, so presses went unlogged after every restart
+        /// until the panel happened to report (12-03: none after the 13:02 load).
+        /// </summary>
+        public void SetTraced(ushort tpNumber, bool on)
+        {
+            lock (_lock) { if (on) { _tracing.Add(tpNumber); } else { _tracing.Remove(tpNumber); } }
+        }
+
         /// <summary>The processor's view of an HTML panel connecting or dropping, from
         /// TouchpanelUI.ConnectionStatusChange. Logged for every HTML panel: the panel's own
         /// link reports only arrive after it reconnects, so these are the real times.</summary>

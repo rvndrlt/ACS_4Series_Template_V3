@@ -35,7 +35,9 @@ namespace ACS_4Series_Template_V3.UI
 
         private void UserInterfaceObject_SigChangeCore(BasicTriList currentDevice, SigEventArgs args)
         {
-            ResetIdleTimer();   // any panel signal counts as activity
+            // Any panel signal counts as activity, except what the page sends by itself (status,
+            // reports): see IsPanelTelemetry in TouchpanelUI.Core.cs.
+            if (!IsPanelTelemetry(args.Sig)) { ResetIdleTimer(); }
             if (args.Sig.Type == eSigType.Bool)
             {
                 HandleBooleanSigChange(currentDevice, args);

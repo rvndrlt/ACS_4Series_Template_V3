@@ -153,6 +153,89 @@ namespace ACS_4Series_Template_V3.UI
         /// to add a ResetIdleTimer() call on that interaction path — not to lengthen the timeout.
         /// This failure is easy to misread as a flaky panel, so check here first.
         /// </summary>
+        // ⚠ NOT EVERY SIGNAL FROM A PANEL IS A PERSON. The HTML page and its CH5 components send
+        // things by themselves, and when those reset the idle timer the panel never goes idle.
+        // Measured 2026-12-07 on TP-1 (TSW-1060): the media player sent 3 CRPC packets every 10 s,
+        // around the clock. In 25,985 minutes there were only 2 without one. Consequences:
+        //   - the 60 s idle timeout never fired, so a camera popup parked TP-1 on the Cameras page
+        //     for good;
+        //   - LastInteraction was never more than 10 s old, so Cameras.PanelRecovery (which waits
+        //     for "off the Cameras page and untouched 2 min") never sent the restart it queued
+        //     on 12-05 15:47. The camera lockup sat unrecovered for two days.
+        // These two tests pick out that traffic so it stays out of the idle timer. Everything else
+        // still counts. A new report join the page sends by itself belongs in IsPanelTelemetry.
+
+        /// <summary>The media player's smart object (Contract.g.cs: MediaPlayerObject, 471).</summary>
+        private const uint MediaPlayerSmartObjectId = 471;
+
+        /// <summary>Packets of one CRPC message arrive together (3 within 0.1 s on TP-1); only the
+        /// first carries the method name, so the rest are matched by arriving right after it.</summary>
+        private const double MediaPlayerRegisterTailMs = 2000;
+        private DateTime _mediaPlayerRegisterAt = DateTime.MinValue;
+        private bool _mediaPlayerRegisterLogged;
+
+        /// <summary>
+        /// True for the media player's registration retries, which are not touches.
+        ///
+        /// ch5-media-player (CrComLib) sends "Crpc.Register" on its CRPC channel and, until the
+        /// music system answers, sends it again every 10 s forever (startRegistrationResendTimer).
+        /// A player that is not registered shows nothing anyone can use, so this traffic is never
+        /// a person. Only that is skipped. Everything else on 471 is the player's own commands
+        /// (play, browse, select), which ARE taps on the player and still count. Ignoring the
+        /// whole smart object would send a panel home while someone browses the player.
+        /// </summary>
+        private bool IsBackgroundSmartObject(SmartObjectEventArgs a)
+        {
+            if (a == null || a.SmartObjectArgs == null || a.SmartObjectArgs.ID != MediaPlayerSmartObjectId) { return false; }
+            if (a.Sig == null || a.Sig.Type != eSigType.String) { return false; }
+
+            DateTime now = DateTime.Now;
+            string v = a.Sig.StringValue ?? string.Empty;
+            if (v.IndexOf("Crpc.Register", StringComparison.Ordinal) >= 0)
+            {
+                _mediaPlayerRegisterAt = now;
+                if (!_mediaPlayerRegisterLogged)
+                {
+                    // Once per program start per panel: the player is not registered, and that
+                    // is worth knowing on its own (a TSW-x60 should not be running it at all).
+                    _mediaPlayerRegisterLogged = true;
+                    CrestronConsole.PrintLine("TP-{0} media player is retrying Crpc.Register (not registered) - not counted as activity by the idle timer",
+                        this.Number);
+                }
+                return true;
+            }
+            return (now - _mediaPlayerRegisterAt).TotalMilliseconds < MediaPlayerRegisterTailMs;
+        }
+
+        /// <summary>Base-device joins the HTML page sends by itself: ch5-video status from the
+        /// Cameras and Intercom pages, health/trace/boot/image reports, the camera play-gate and
+        /// chime reports, and the page-ready pull on load. Join numbers repeat across types, so
+        /// each is checked with its type.</summary>
+        private bool IsPanelTelemetry(Sig sig)
+        {
+            if (!this.HTML_UI || sig == null) { return false; }
+            uint join = sig.Number;
+            switch (sig.Type)
+            {
+                case eSigType.String:
+                    return join == Cameras.CameraManager.GateReportJoin
+                        || join == Cameras.CameraManager.ChimeReportJoin
+                        || Cameras.CameraManager.IsVideoDiagSerialJoin(join)
+                        || Intercom.IntercomManager.IsVideoDiagSerialJoin(join)
+                        || join == Diagnostics.PanelHealth.ReportJoin
+                        || join == Diagnostics.PanelHealth.TraceJoin
+                        || join == Diagnostics.PanelHealth.BootJoin
+                        || join == Diagnostics.PanelHealth.ImageJoin;
+                case eSigType.UShort:
+                    return Cameras.CameraManager.IsVideoDiagAnalogJoin(join)
+                        || Intercom.IntercomManager.IsVideoDiagAnalogJoin(join);
+                case eSigType.Bool:
+                    return join == PageReadyJoin;
+                default:
+                    return false;
+            }
+        }
+
         public void ResetIdleTimer()
         {
             LastInteraction = DateTime.Now;
@@ -577,11 +660,13 @@ namespace ACS_4Series_Template_V3.UI
                         // own handler is editor-owned and can't be wrapped): this records that the
                         // event ARRIVED, by smart object and join, so it is counted per panel and
                         // appears in the HISTORY dump. It does not time the contract's handler.
+                        // Recorded for every smart object, including the media player, but only
+                        // touches reset the idle timer (IsBackgroundSmartObject).
                         _idleSmartObjectHook = (dev, a) =>
                         {
                             int diagToken = Diagnostics.DispatchMonitor.Enter(DiagSrc,
                                 "CH5 contract so " + (a.SmartObjectArgs != null ? a.SmartObjectArgs.ID.ToString() : "?") + " " + Diagnostics.DispatchMonitor.Describe(a.Sig) + " (not timed)");
-                            try { ResetIdleTimer(); }
+                            try { if (!IsBackgroundSmartObject(a)) { ResetIdleTimer(); } }
                             finally { Diagnostics.DispatchMonitor.Exit(diagToken); }
                         };
                         foreach (var smartObject in this.UserInterface.SmartObjects)

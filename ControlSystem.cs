@@ -394,20 +394,30 @@ namespace ACS_4Series_Template_V3
             CrestronConsole.AddNewConsoleCommand(
                 (s) =>
                 {
-                    ushort tp = 0;
-                    if (!string.IsNullOrEmpty(s)) { ushort.TryParse(s.Trim(), out tp); }
-                    if (panelHealth != null) { panelHealth.SendCommand(tp, "report"); }
+                    if (panelHealth == null) { return; }
+                    // No argument: the summary from the latest reports (no panel traffic).
+                    // A number: ask that panel (0 = every online HTML panel) to report now.
+                    if (string.IsNullOrEmpty(s) || s.Trim().Length == 0) { panelHealth.PrintSummary(); return; }
+                    ushort tp;
+                    if (!ushort.TryParse(s.Trim(), out tp))
+                    {
+                        CrestronConsole.PrintLine("usage: panelmem            summary of every HTML panel");
+                        CrestronConsole.PrintLine("       panelmem <tp>|0     ask a panel (0 = all online) to report now");
+                        return;
+                    }
+                    panelHealth.SendCommand(tp, "report");
                 },
                 "panelmem",
-                "HTML panel page uptime/heap/DOM now: panelmem [tp]",
+                "HTML panel health: panelmem = summary, panelmem <tp> (0=all) = report",
                 ConsoleAccessLevelEnum.AccessOperator
             );
             // Per-tap trace from HTML panels - for presses that do nothing. Diagnostics/TapTrace.cs
             // explains the lines; everything lands in User/taptrace/taptrace-yyyyMMdd.log.
+            // Both settings are kept by PanelHealth and put back after a page reload.
             AddPanelOnOffCommand("tracetaps", "trace-on", "trace-off",
-                "trace HTML panel taps/freezes: tracetaps <tp> on|off");
+                "trace HTML panel taps (kept over reloads): tracetaps [<tp> on|off]");
             AddPanelOnOffCommand("btnreset", "btnreset-on", "btnreset-off",
-                "panel stuck-button cleanup: btnreset <tp> on|off");
+                "panel stuck-button cleanup: btnreset [<tp> on|off]");
             CrestronConsole.AddNewConsoleCommand(
                 (s) =>
                 {
@@ -869,13 +879,18 @@ namespace ACS_4Series_Template_V3
                 (s) =>
                 {
                     string[] parts = (s ?? "").Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (panelHealth == null) { return; }
+                    if (parts.Length == 0) { panelHealth.PrintSetting(name); return; }
                     ushort tp;
-                    if (panelHealth == null || parts.Length != 2 || !ushort.TryParse(parts[0], out tp)
+                    if (parts.Length != 2 || !ushort.TryParse(parts[0], out tp)
                         || (parts[1] != "on" && parts[1] != "off"))
                     {
-                        CrestronConsole.PrintLine("usage: {0} <tp number> on|off   (0 = all online HTML panels)", name);
+                        CrestronConsole.PrintLine("usage: {0} <tp number> on|off   (0 = all online HTML panels; no argument = show)", name);
                         return;
                     }
+                    // Kept first (a file on the processor), then sent: a page reload loses the page's
+                    // own copy, and PanelHealth puts the kept one back from the next report.
+                    panelHealth.Remember(name, tp, parts[1] == "on");
                     panelHealth.SendCommand(tp, parts[1] == "on" ? onCmd : offCmd);
                 },
                 name,

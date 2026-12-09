@@ -391,6 +391,26 @@ namespace ACS_4Series_Template_V3.Cameras
             return sent;
         }
 
+        /// <summary>The panel as TryAct's idle check sees it, for the status line. Takes
+        /// CameraManager's lock via _isPageActive: never call with _lock held.</summary>
+        private string DescribeIdle(ushort tpNumber)
+        {
+            UI.TouchpanelUI tp;
+            if (_cs.manager == null || !_cs.manager.touchpanelZ.TryGetValue(tpNumber, out tp) ||
+                tp == null || tp.UserInterface == null)
+            {
+                return "panel not loaded";
+            }
+            if (!tp.UserInterface.IsOnline) { return "offline"; }
+
+            string page = _isPageActive(tpNumber) ? "on the Cameras page" : "off the Cameras page";
+            if (tp.LastInteraction == DateTime.MinValue) { return page + ", not touched since program start"; }
+            double s = (DateTime.Now - tp.LastInteraction).TotalSeconds;
+            string ago = s >= 3600 ? (s / 3600).ToString("F1") + " h"
+                : (s >= 120 ? ((int)(s / 60)) + " min" : ((int)s) + " s");
+            return string.Format("{0}, untouched {1}", page, ago);
+        }
+
         private string IpFor(ushort tpNumber, UI.TouchpanelUI tp)
         {
             Entry e;
@@ -468,6 +488,14 @@ namespace ACS_4Series_Template_V3.Cameras
                 return;
             }
 
+            // What the idle check sees right now. Gathered before taking _lock: _isPageActive takes
+            // CameraManager's lock, and Suspect takes them in the other order (see Poll). On 12-07
+            // a restart had waited two days because TP-1 never looked idle, and nothing showed it.
+            List<ushort> tps;
+            lock (_lock) { tps = new List<ushort>(_enabled.Keys); }
+            var idleNow = new Dictionary<ushort, string>();
+            foreach (ushort n in tps) { idleNow[n] = DescribeIdle(n); }
+
             lock (_lock)
             {
                 if (_enabled.Count == 0)
@@ -479,19 +507,23 @@ namespace ACS_4Series_Template_V3.Cameras
                 foreach (var kv in _enabled)
                 {
                     PanelState st = StateFor(kv.Key);
+                    string idle;
+                    if (!idleNow.TryGetValue(kv.Key, out idle)) { idle = "?"; }
                     string last = st.LastActionStep == Step.None
                         ? "never"
                         : string.Format("{0} {1} ({2}) {3}", st.LastActionAt.ToString("MM-dd HH:mm"),
                             st.LastActionStep == Step.Reboot ? "reboot" : "restart",
                             st.LastActionReason, st.LastActionResult);
                     string next = st.PendingStep != Step.None
-                        ? string.Format("{0} queued ({1}), waits for idle", st.PendingStep == Step.Reboot ? "REBOOT" : "restart", st.PendingReason)
+                        ? string.Format("{0} queued ({1}), waits for idle = off the Cameras page and untouched {2} min",
+                            st.PendingStep == Step.Reboot ? "REBOOT" : "restart", st.PendingReason,
+                            (st.PendingStep == Step.Reboot ? RebootIdleMs : RestartIdleMs) / 60000)
                         : (now < st.PausedUntil ? string.Format("PAUSED until {0}: {1}", st.PausedUntil.ToString("MM-dd HH:mm"), st.PausedWhy) : "-");
-                    CrestronConsole.PrintLine("TP-{0}: ip {1} | {2} | last action {3} | picture since: {4} | next: {5} | restarts {6}, reboots {7} since program start",
+                    CrestronConsole.PrintLine("TP-{0}: ip {1} | {2} | last action {3} | picture since: {4} | next: {5} | now: {6} | restarts {7}, reboots {8} since program start",
                         kv.Key, string.IsNullOrEmpty(kv.Value.Ip) ? "(from connection)" : kv.Value.Ip,
                         kv.Value.RebootAllowed ? "restart, then reboot" : "restart only", last,
                         st.LastActionStep == Step.None ? "-" : (st.OkSinceAction ? "yes" : "NO"),
-                        next, st.Restarts, st.Reboots);
+                        next, idle, st.Restarts, st.Reboots);
                 }
             }
             CrestronConsole.PrintLine("'panelrecovery restart <tp>' / 'panelrecovery reboot <tp>' act now (skip idle and limits).");
